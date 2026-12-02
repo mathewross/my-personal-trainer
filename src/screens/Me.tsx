@@ -91,6 +91,7 @@ export function Me() {
         </div>
         <button className="ghost danger" onClick={() => confirm('Erase ALL data and start over?') && resetState()}>Reset everything</button>
       </div>
+      <p className="tiny muted" style={{ textAlign: 'center' }}>Version {__BUILD__} UTC</p>
     </div>
   );
 }
