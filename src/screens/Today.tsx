@@ -4,6 +4,7 @@ import type { Session } from '../types';
 import type { Tab } from '../App';
 import { analyze } from '../lib/insights';
 import { InsightCard } from './Coach';
+import { promptInstall, useCanInstall } from '../lib/install';
 
 export function startSession(templateIndex: number) {
   const s = getState();
@@ -40,6 +41,7 @@ export function Today({ onLogRun, onResume, onCheckIn, go }: { onLogRun: () => v
   const runsPlanned = plan.filter((p) => p.kind === 'run').length;
 
   const lastRun = state.runs[state.runs.length - 1];
+  const canInstall = useCanInstall();
   const top = analyze(state).filter((i) => i.level !== 'good').slice(0, 2);
   const greeting = state.profile.name ? `Hi ${state.profile.name}` : 'Hi there';
 
@@ -52,6 +54,13 @@ export function Today({ onLogRun, onResume, onCheckIn, go }: { onLogRun: () => v
         </div>
         <button className="ghost icon-btn" aria-label="Settings" onClick={() => go('me')}>⚙</button>
       </header>
+
+      {canInstall && (
+        <div className="card row between">
+          <span className="small">Install this as an app on your phone for full-screen, offline use.</span>
+          <button className="primary" onClick={promptInstall}>Install</button>
+        </div>
+      )}
 
       {!state.onboarded && (
         <div className="card accent">
