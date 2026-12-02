@@ -23,5 +23,9 @@ It's an installable web app (PWA): open it in Chrome on Android, then choose "Ad
 - Data is stored on the device, with JSON export/import as a backup.
 
 ## Roadmap
-- **Phase 2:** hosted backend (Supabase) so data syncs. Run import (Strava bulk export / Garmin FIT files). Check-ins with body weight and private photos.
-- **Phase 3:** AI coaching. An MCP server exposes this app's data to Claude, plus a curated research library (with citations) behind the recommendations.
+- **Phase 2:** run import (Strava bulk export / Garmin FIT files). Check-ins with body weight and photos, stored on the device (IndexedDB).
+- **Phase 3:** AI coaching via your own Claude. The app builds a "coach pack" (profile, training log, runs, check-ins, photos, plus a curated research library with citations). Claude replies with plan changes the app can import.
+
+All data stays on your device. There's no server. Use Me → Export backup now and then.
+
+Live app: https://mathewross.github.io/my-personal-trainer/
