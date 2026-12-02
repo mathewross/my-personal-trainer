@@ -2,6 +2,7 @@ import { getState, replaceState, resetState, setState, useStore } from '../store
 import { EQUIPMENT } from '../data/exercises';
 import { DAY_SHORT } from '../lib/coach';
 import type { AppState } from '../types';
+import { Diagnostics } from './Diagnostics';
 import { blobToDataUrl, dataUrlToBlob, getPhoto, putPhoto } from '../lib/photos';
 
 export function Me() {
@@ -91,6 +92,7 @@ export function Me() {
         </div>
         <button className="ghost danger" onClick={() => confirm('Erase ALL data and start over?') && resetState()}>Reset everything</button>
       </div>
+      <Diagnostics />
       <p className="tiny muted" style={{ textAlign: 'center' }}>Version {__BUILD__} UTC</p>
     </div>
   );
