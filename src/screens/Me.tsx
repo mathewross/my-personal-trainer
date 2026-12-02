@@ -1,0 +1,86 @@
+import { getState, replaceState, resetState, setState, useStore } from '../store';
+import { EQUIPMENT } from '../data/exercises';
+import { DAY_SHORT } from '../lib/coach';
+import type { AppState } from '../types';
+
+export function Me() {
+  const { profile, availability, equipment } = useStore((s) => s);
+  const setProfile = (patch: Partial<AppState['profile']>) => setState((s) => ({ ...s, profile: { ...s.profile, ...patch } }));
+
+  const exportData = () => {
+    const blob = new Blob([JSON.stringify(getState(), null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `trainer-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+  };
+
+  const importData = (file: File) => {
+    file.text().then((t) => {
+      try {
+        const data = JSON.parse(t) as AppState;
+        if (!Array.isArray(data.sessions)) throw new Error();
+        if (confirm('Replace all current data with this backup?')) replaceState(data);
+      } catch {
+        alert("That file doesn't look like a trainer backup.");
+      }
+    });
+  };
+
+  const daysOn = availability.days.filter(Boolean).length;
+
+  return (
+    <div className="screen">
+      <header className="hero"><h1>Me</h1></header>
+
+      <div className="card">
+        <h3>Profile</h3>
+        <label>Name<input value={profile.name} onChange={(e) => setProfile({ name: e.target.value })} /></label>
+        <div className="row">
+          <label>Height (cm)<input type="number" inputMode="decimal" value={profile.heightCm ?? ''} onChange={(e) => setProfile({ heightCm: Number(e.target.value) || undefined })} /></label>
+          <label>Weight (kg)<input type="number" inputMode="decimal" value={profile.weightKg ?? ''} onChange={(e) => setProfile({ weightKg: Number(e.target.value) || undefined })} /></label>
+        </div>
+        <label>Goals<textarea rows={3} value={profile.goals} onChange={(e) => setProfile({ goals: e.target.value })} /></label>
+      </div>
+
+      <div className="card">
+        <h3>When can you train?</h3>
+        <div className="chips">
+          {DAY_SHORT.map((d, i) => (
+            <button key={d} className={`chip ${availability.days[i] ? 'on' : ''}`} onClick={() => setState((s) => ({ ...s, availability: { ...s.availability, days: s.availability.days.map((x, j) => (j === i ? !x : x)) } }))}>{d}</button>
+          ))}
+        </div>
+        <label>Minutes per session: <b>{availability.minutes}</b>
+          <input type="range" min={20} max={120} step={5} value={availability.minutes} onChange={(e) => setState((s) => ({ ...s, availability: { ...s.availability, minutes: Number(e.target.value) } }))} />
+        </label>
+        <p className="muted small">
+          {daysOn} day{daysOn === 1 ? '' : 's'} a week →{' '}
+          {daysOn <= 2 ? `${daysOn} lift${daysOn === 1 ? '' : 's'}, no runs` : daysOn <= 4 ? `2 lifts + ${daysOn - 2} run${daysOn - 2 === 1 ? '' : 's'}` : `3 lifts + ${daysOn - 3} runs`}, spread out for recovery.
+        </p>
+      </div>
+
+      <div className="card">
+        <h3>My gym's equipment</h3>
+        <p className="muted small">Untick anything your gym doesn't have. Workouts will auto-swap to an alternative.</p>
+        <div className="checks">
+          {EQUIPMENT.map((q) => (
+            <label key={q.id} className="check-row">
+              <input type="checkbox" checked={equipment.includes(q.id)} onChange={(e) => setState((s) => ({ ...s, equipment: e.target.checked ? [...s.equipment, q.id] : s.equipment.filter((x) => x !== q.id) }))} />
+              {q.label}
+            </label>
+          ))}
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Your data</h3>
+        <p className="muted small">Everything is stored on this device for now. Back it up now and then.</p>
+        <div className="row">
+          <button className="ghost" onClick={exportData}>Export backup</button>
+          <label className="ghost file-btn">Import backup<input type="file" accept="application/json" hidden onChange={(e) => e.target.files?.[0] && importData(e.target.files[0])} /></label>
+        </div>
+        <button className="ghost danger" onClick={() => confirm('Erase ALL data and start over?') && resetState()}>Reset everything</button>
+      </div>
+    </div>
+  );
+}

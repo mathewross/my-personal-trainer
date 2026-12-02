@@ -1,0 +1,82 @@
+import type { EquipmentId } from './data/exercises';
+
+export interface TemplateItem {
+  exerciseId: string;
+  sets: number;
+  repMin: number;
+  repMax: number;
+  restSec: number;
+}
+
+export interface WorkoutTemplate {
+  id: string;
+  name: string;
+  focus: string;
+  items: TemplateItem[];
+}
+
+export interface LoggedSet {
+  weight: number;
+  reps: number;
+  done: boolean;
+}
+
+export interface LoggedExercise {
+  /** Exercise actually performed (may be a swap). */
+  exerciseId: string;
+  /** Exercise in the template slot. */
+  plannedId: string;
+  repMin: number;
+  repMax: number;
+  restSec: number;
+  sets: LoggedSet[];
+}
+
+export interface Session {
+  id: string;
+  date: string; // ISO
+  templateId: string;
+  templateName: string;
+  entries: LoggedExercise[];
+  notes?: string;
+  finished: boolean;
+}
+
+export type RunType = 'easy' | 'long' | 'tempo' | 'intervals' | 'race';
+
+export interface Run {
+  id: string;
+  date: string; // ISO
+  distanceKm: number;
+  durationSec: number;
+  type: RunType;
+  effort?: number; // RPE 1–10
+  notes?: string;
+  source: 'manual' | 'import';
+}
+
+export interface Profile {
+  name: string;
+  heightCm?: number;
+  weightKg?: number;
+  goals: string;
+}
+
+export interface Availability {
+  /** Monday-first: index 0 = Monday. */
+  days: boolean[];
+  minutes: number;
+}
+
+export interface AppState {
+  version: 1;
+  profile: Profile;
+  availability: Availability;
+  equipment: EquipmentId[];
+  templates: WorkoutTemplate[];
+  /** Index into templates for the next lifting session. */
+  nextTemplate: number;
+  sessions: Session[];
+  runs: Run[];
+  activeSessionId?: string;
+}

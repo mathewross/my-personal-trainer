@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/main.tsx","./src/store.ts","./src/types.ts","./src/vite-env.d.ts","./src/data/exercises.ts","./src/data/program.ts","./src/lib/coach.ts","./src/screens/History.tsx","./src/screens/Me.tsx","./src/screens/Plan.tsx","./src/screens/Runs.tsx","./src/screens/Today.tsx","./src/screens/Workout.tsx"],"version":"5.6.3"}
