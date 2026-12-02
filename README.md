@@ -29,3 +29,6 @@ It's an installable web app (PWA): open it in Chrome on Android, then choose "Ad
 All data stays on your device. There's no server. Use Me → Export backup now and then.
 
 Live app: https://mathewross.github.io/my-personal-trainer/
+
+## Deploying
+Every push to `main` builds and publishes to GitHub Pages (Settings → Pages → Source: GitHub Actions). To redeploy manually: Actions tab → "Deploy to GitHub Pages" in the left sidebar → "Run workflow" (top right of the run list).
