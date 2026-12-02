@@ -51,6 +51,7 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
     setState((st) => ({
       ...st,
       activeSessionId: undefined,
+      programStart: st.programStart ?? session.date,
       nextTemplate: tplIndex >= 0 ? (tplIndex + 1) % st.templates.length : st.nextTemplate,
       sessions: st.sessions.map((s) => (s.id === session.id ? { ...s, finished: true } : s)),
     }));

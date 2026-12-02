@@ -12,21 +12,15 @@ npm run build    # production build in dist/
 
 It's an installable web app (PWA): open it in Chrome on Android, then choose "Add to Home screen".
 
-## Phase 1 (done)
-- Two-day full-body programme (Workout A / B) seeded from the starting plan.
-- Workout logger: weights and reps prefilled from last time, a double-progression hint (when to add weight), and a rest timer that vibrates.
-- "Alternative" button on every exercise: same muscle group, sorted by what your gym has.
-- Gym equipment checklist; exercises you can't do are auto-swapped.
-- Weekly plan built from your available days (lifts spread out, the remaining days become runs).
-- Manual run log with pace, type, effort (RPE) and weekly distance chart.
-- Progress: estimated 1RM trend per exercise, workout history.
-- Data is stored on the device, with JSON export/import as a backup.
+## Features
+- **Workouts:** your A/B programme. The logger prefills from last time, gives double-progression hints and has a rest timer. Each exercise has an "Alternative" swap based on your gym's equipment, and you can edit the plan.
+- **Schedule:** a weekly layout built from your available days. Lifts are spread out and the remaining days are runs. Missed sessions roll over instead of doubling up.
+- **Runs:** manual logging, or import from Strava's archive (.zip/activities.csv), Garmin's data export (.zip), or single .fit/.gpx/.tcx files. Duplicates are skipped.
+- **Progress:** strength trends (estimated 1RM) and workout history. Check-ins record weight, waist, sleep/energy/stress/soreness, notes and front/side/back photos, with a photo comparison.
+- **Coach (built in):** a rules engine that reviews consistency, stalls, loads that are too heavy, weekly sets per muscle, the 80/20 running split, mileage spikes, run→leg-day interference, weight trend vs goal, protein, recovery, programme age and check-ins due. Every rule cites the research library.
+- **Coach (Claude):** shares a "coach pack" (all of the above plus the coach log as memory) into your Claude project. You paste Claude's reply back, review the changes, then import. Imports update the plan, run targets, focus, the next check-in date and the coach log.
 
-## Roadmap
-- **Phase 2:** run import (Strava bulk export / Garmin FIT files). Check-ins with body weight and photos, stored on the device (IndexedDB).
-- **Phase 3:** AI coaching via your own Claude. The app builds a "coach pack" (profile, training log, runs, check-ins, photos, plus a curated research library with citations). Claude replies with plan changes the app can import.
-
-All data stays on your device. There's no server. Use Me → Export backup now and then.
+All data, including photos, stays on your device. There's no server. Use Settings → Export backup now and then.
 
 Live app: https://mathewross.github.io/my-personal-trainer/
 

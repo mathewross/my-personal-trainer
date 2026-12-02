@@ -52,7 +52,43 @@ export interface Run {
   type: RunType;
   effort?: number; // RPE 1–10
   notes?: string;
-  source: 'manual' | 'import';
+  avgHr?: number;
+  source: RunSource;
+  /** Start time, for de-duplicating imports. */
+  externalKey?: string;
+}
+
+export type RunSource = 'manual' | 'strava' | 'garmin' | 'file';
+
+export interface CheckIn {
+  id: string;
+  date: string; // ISO
+  weightKg?: number;
+  waistCm?: number;
+  /** 1–5 scales */
+  sleep?: number;
+  energy?: number;
+  stress?: number;
+  soreness?: number;
+  notes?: string;
+  /** IDs of photos in IndexedDB, keyed by pose. */
+  photos: { pose: 'front' | 'side' | 'back'; id: string }[];
+}
+
+export interface CoachLogEntry {
+  id: string;
+  date: string;
+  summary: string;
+  notesForNext?: string;
+  changes: string[];
+  raw?: string;
+}
+
+export interface CoachTargets {
+  weeklyKm?: number;
+  runNotes?: string;
+  focus?: string[];
+  nextCheckIn?: string; // ISO date
 }
 
 export interface Profile {
@@ -78,5 +114,11 @@ export interface AppState {
   nextTemplate: number;
   sessions: Session[];
   runs: Run[];
+  checkIns: CheckIn[];
+  coachLog: CoachLogEntry[];
+  coach: CoachTargets;
+  /** ISO date the current programme started (for "time to review" prompts). */
+  programStart?: string;
+  onboarded?: boolean;
   activeSessionId?: string;
 }

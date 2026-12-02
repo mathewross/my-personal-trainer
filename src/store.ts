@@ -16,12 +16,16 @@ const initial = (): AppState => ({
   nextTemplate: 0,
   sessions: [],
   runs: [],
+  checkIns: [],
+  coachLog: [],
+  coach: {},
+  onboarded: false,
 });
 
 function load(): AppState {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...initial(), ...JSON.parse(raw) };
+    if (raw) return { ...initial(), onboarded: true, ...JSON.parse(raw) };
   } catch {
     /* fall through */
   }

@@ -2,8 +2,23 @@ import { useState } from 'react';
 import { setState, useStore } from '../store';
 import { EXERCISE_BY_ID } from '../data/exercises';
 import { e1rm, fmtDate, sessionVolume } from '../lib/coach';
+import { Body } from './Body';
 
-export function History() {
+export function History({ onCheckIn }: { onCheckIn: () => void }) {
+  const [seg, setSeg] = useState<'strength' | 'body'>('strength');
+  return (
+    <div className="screen">
+      <header className="hero"><h1>Progress</h1></header>
+      <div className="segment">
+        <button className={seg === 'strength' ? 'on' : ''} onClick={() => setSeg('strength')}>Strength</button>
+        <button className={seg === 'body' ? 'on' : ''} onClick={() => setSeg('body')}>Body & check-ins</button>
+      </div>
+      {seg === 'strength' ? <Strength /> : <Body onCheckIn={onCheckIn} />}
+    </div>
+  );
+}
+
+function Strength() {
   const sessions = useStore((s) => s.sessions).filter((s) => s.finished);
   const [exercise, setExercise] = useState<string>('');
 
@@ -21,9 +36,7 @@ export function History() {
     .filter((p): p is NonNullable<typeof p> => !!p);
 
   return (
-    <div className="screen">
-      <header className="hero"><h1>Progress</h1></header>
-
+    <>
       {performed.length > 0 ? (
         <div className="card">
           <select value={selected} onChange={(e) => setExercise(e.target.value)}>
@@ -58,7 +71,7 @@ export function History() {
           <button className="ghost danger small-btn" onClick={() => confirm('Delete this workout from history?') && setState((st) => ({ ...st, sessions: st.sessions.filter((x) => x.id !== s.id) }))}>Delete</button>
         </details>
       ))}
-    </div>
+    </>
   );
 }
 

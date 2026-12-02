@@ -2,13 +2,20 @@ import { getState, replaceState, resetState, setState, useStore } from '../store
 import { EQUIPMENT } from '../data/exercises';
 import { DAY_SHORT } from '../lib/coach';
 import type { AppState } from '../types';
+import { blobToDataUrl, dataUrlToBlob, getPhoto, putPhoto } from '../lib/photos';
 
 export function Me() {
   const { profile, availability, equipment } = useStore((s) => s);
   const setProfile = (patch: Partial<AppState['profile']>) => setState((s) => ({ ...s, profile: { ...s.profile, ...patch } }));
 
-  const exportData = () => {
-    const blob = new Blob([JSON.stringify(getState(), null, 2)], { type: 'application/json' });
+  const exportData = async () => {
+    const s = getState();
+    const photos: Record<string, string> = {};
+    for (const c of s.checkIns) for (const p of c.photos) {
+      const b = await getPhoto(p.id);
+      if (b) photos[p.id] = await blobToDataUrl(b);
+    }
+    const blob = new Blob([JSON.stringify({ ...s, _photos: photos })], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `trainer-backup-${new Date().toISOString().slice(0, 10)}.json`;
@@ -18,9 +25,12 @@ export function Me() {
   const importData = (file: File) => {
     file.text().then((t) => {
       try {
-        const data = JSON.parse(t) as AppState;
+        const { _photos, ...data } = JSON.parse(t) as AppState & { _photos?: Record<string, string> };
         if (!Array.isArray(data.sessions)) throw new Error();
-        if (confirm('Replace all current data with this backup?')) replaceState(data);
+        if (!confirm('Replace all current data with this backup?')) return;
+        Promise.all(Object.entries(_photos ?? {}).map(async ([id, url]) => putPhoto(id, await dataUrlToBlob(url))))
+          .then(() => replaceState(data))
+          .catch(() => alert('Data restored, but some photos could not be.'));
       } catch {
         alert("That file doesn't look like a trainer backup.");
       }
@@ -74,7 +84,7 @@ export function Me() {
 
       <div className="card">
         <h3>Your data</h3>
-        <p className="muted small">Everything is stored on this device for now. Back it up now and then.</p>
+        <p className="muted small">Everything (including photos) is stored only on this device. Export a backup every few weeks and keep it in Google Drive or similar. Clearing Chrome's site data or losing the phone without a backup loses your history.</p>
         <div className="row">
           <button className="ghost" onClick={exportData}>Export backup</button>
           <label className="ghost file-btn">Import backup<input type="file" accept="application/json" hidden onChange={(e) => e.target.files?.[0] && importData(e.target.files[0])} /></label>

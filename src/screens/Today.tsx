@@ -1,6 +1,9 @@
 import { getState, setState, uid, useStore } from '../store';
 import { DAY_SHORT, fmtDate, formatPace, prepareEntry, todayIndex, weeklyPlan } from '../lib/coach';
 import type { Session } from '../types';
+import type { Tab } from '../App';
+import { analyze } from '../lib/insights';
+import { InsightCard } from './Coach';
 
 export function startSession(templateIndex: number) {
   const s = getState();
@@ -18,7 +21,7 @@ export function startSession(templateIndex: number) {
   window.dispatchEvent(new Event('mpt:open-workout'));
 }
 
-export function Today({ onLogRun, onResume }: { onLogRun: () => void; onResume: () => void }) {
+export function Today({ onLogRun, onResume, onCheckIn, go }: { onLogRun: () => void; onResume: () => void; onCheckIn: () => void; go: (t: Tab) => void }) {
   const state = useStore((s) => s);
   const plan = weeklyPlan(state);
   const today = todayIndex();
@@ -37,14 +40,32 @@ export function Today({ onLogRun, onResume }: { onLogRun: () => void; onResume: 
   const runsPlanned = plan.filter((p) => p.kind === 'run').length;
 
   const lastRun = state.runs[state.runs.length - 1];
+  const top = analyze(state).filter((i) => i.level !== 'good').slice(0, 2);
   const greeting = state.profile.name ? `Hi ${state.profile.name}` : 'Hi there';
 
   return (
     <div className="screen">
-      <header className="hero">
-        <p className="muted">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-        <h1>{greeting}</h1>
+      <header className="hero row between">
+        <div>
+          <p className="muted">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+          <h1>{greeting}</h1>
+        </div>
+        <button className="ghost icon-btn" aria-label="Settings" onClick={() => go('me')}>⚙</button>
       </header>
+
+      {!state.onboarded && (
+        <div className="card accent">
+          <h2>Welcome 👋</h2>
+          <p className="muted small">A few one-off steps so the plan and coaching fit you:</p>
+          <ol className="setup small">
+            <li className={state.profile.heightCm && state.profile.weightKg ? 'done' : ''}><button className="link" onClick={() => go('me')}>Profile, goals, available days and gym equipment</button></li>
+            <li className={state.runs.length ? 'done' : ''}><button className="link" onClick={() => go('runs')}>Import your run history</button> (Strava or Garmin export)</li>
+            <li className={state.checkIns.length ? 'done' : ''}><button className="link" onClick={onCheckIn}>First check-in</button>: weight and optional photos</li>
+            <li className={state.coachLog.length ? 'done' : ''}><button className="link" onClick={() => go('coach')}>Set up your Claude project and send the initial assessment</button></li>
+          </ol>
+          <button className="ghost small-btn" onClick={() => setState((s) => ({ ...s, onboarded: true }))}>Hide this</button>
+        </div>
+      )}
 
       {active ? (
         <div className="card accent">
@@ -75,6 +96,16 @@ export function Today({ onLogRun, onResume }: { onLogRun: () => void; onResume: 
           )}
         </div>
       )}
+
+      {state.coach.focus?.length ? (
+        <div className="card">
+          <p className="eyebrow">Coach focus</p>
+          <ul className="focus">{state.coach.focus.map((f, i) => <li key={i}>{f}</li>)}</ul>
+        </div>
+      ) : null}
+
+      {top.map((i) => <InsightCard key={i.id} i={i} />)}
+      {top.length > 0 && <button className="link small" onClick={() => go('coach')}>See full review →</button>}
 
       <div className="stats">
         <div className="stat"><span className="num">{liftsDone}<small>/{liftsPlanned}</small></span><span className="muted small">lifts this week</span></div>
