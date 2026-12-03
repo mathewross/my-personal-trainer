@@ -15,9 +15,10 @@ import { InsightCard } from './Coach';
 import { isStandalone, promptInstall, useCanInstall } from '../lib/install';
 import { inAndroidApp } from '../lib/native';
 
+/** Start a workout from a template, or an empty custom one when templateIndex is -1. */
 export function startSession(templateIndex: number, date?: Date) {
   const s = getState();
-  const tpl = s.templates[templateIndex];
+  const tpl = templateIndex === -1 ? { id: 'custom', name: 'Custom workout', items: [] } : s.templates[templateIndex];
   if (!tpl) return;
   if (s.activeSessionId) { alert('Finish or discard the workout in progress first.'); return; }
   const session: Session = {
@@ -50,6 +51,7 @@ export function PastWorkoutSheet({ onClose }: { onClose: () => void }) {
         <p className="muted small">Pick the workout closest to what you did. You can then swap, add or remove exercises and enter your weights and reps. Only ticked sets are saved.</p>
         <div className="chips">
           {templates.map((t, i) => <button key={t.id} className={`chip ${tpl === i ? 'on' : ''}`} onClick={() => setTpl(i)}>{t.name}</button>)}
+          <button className={`chip ${tpl === -1 ? 'on' : ''}`} onClick={() => setTpl(-1)}>Custom</button>
         </div>
         <div className="row">
           <label>Date<input type="date" value={date} max={local(new Date())} onChange={(e) => setDate(e.target.value)} /></label>
@@ -73,7 +75,6 @@ export function Today({ onLogRun, onResume, onCheckIn, go }: { onLogRun: () => v
   const plan = weeklyPlan(state);
   const today = todayIndex();
   const slot = plan[today];
-  const next = state.templates[state.nextTemplate % state.templates.length];
   const active = state.sessions.find((s) => s.id === state.activeSessionId);
 
   const weekStart = new Date();
@@ -100,7 +101,11 @@ export function Today({ onLogRun, onResume, onCheckIn, go }: { onLogRun: () => v
   const top = analyze(state).filter((i) => i.level !== 'good').slice(0, 2);
   const greeting = state.profile.name ? `Hi ${state.profile.name}` : 'Hi there';
   const recentPrs = allPrs(state.sessions).filter((p) => Date.now() - new Date(p.date).getTime() < 14 * 86400000).slice(0, 3);
-  const nextMuscles = next ? templateMuscles(next.items) : [];
+  const [choice, setChoice] = useState<number | null>(null);
+  const [liftInstead, setLiftInstead] = useState(false);
+  const chosenIndex = choice ?? state.nextTemplate % Math.max(1, state.templates.length);
+  const chosen = chosenIndex === -1 ? undefined : state.templates[chosenIndex];
+  const nextMuscles = chosen ? templateMuscles(chosen.items) : [];
   const [past, setPast] = useState(false);
 
   return (
@@ -151,21 +156,39 @@ export function Today({ onLogRun, onResume, onCheckIn, go }: { onLogRun: () => v
       ) : (
         <div className="card hero-card">
           <p className="eyebrow">Today · {slot.kind === 'rest' ? 'Rest day' : slot.kind === 'run' ? 'Run day' : 'Lift day'}</p>
-          {slot.kind === 'run' ? (
+          {slot.kind === 'run' && !liftInstead ? (
             <>
               <h2>Run day</h2>
               <p className="muted small">Keep most runs easy: you should be able to talk in full sentences.{state.coach.weeklyKm ? ` Target this week: ${state.coach.weeklyKm} km.` : ''}</p>
               <button className="primary big" onClick={onLogRun}><Icon name="plus" />Log a run</button>
-              <button className="ghost" onClick={() => startSession(state.nextTemplate)}>Lift instead: {next?.name}</button>
+              <button className="ghost" onClick={() => setLiftInstead(true)}>Lift instead</button>
             </>
           ) : (
             <>
-              <h2>{next?.name}</h2>
-              <p className="muted small">{next?.items.length} exercises · ~{next ? estimateMinutes(next.items) : 0} min{next?.focus ? ` · ${next.focus}` : ''}</p>
-              {nextMuscles.length > 0 && <div className="muscle-chips">{nextMuscles.map((m) => <span key={m} className="primary-m">{MUSCLE_BY_ID[m].label}</span>)}</div>}
+              <div className="chips" style={{ margin: '2px 0 10px' }}>
+                {state.templates.map((t, i) => (
+                  <button key={t.id} className={`chip ${chosenIndex === i ? 'on' : ''}`} onClick={() => setChoice(i)}>
+                    {t.name}{i === state.nextTemplate % state.templates.length ? ' · next' : ''}
+                  </button>
+                ))}
+                <button className={`chip ${chosenIndex === -1 ? 'on' : ''}`} onClick={() => setChoice(-1)}>Custom</button>
+              </div>
+              {chosen ? (
+                <>
+                  <h2>{chosen.name}</h2>
+                  <p className="muted small">{chosen.items.length} exercises · ~{estimateMinutes(chosen.items)} min{chosen.focus ? ` · ${chosen.focus}` : ''}</p>
+                  {nextMuscles.length > 0 && <div className="muscle-chips">{nextMuscles.map((m) => <span key={m} className="primary-m">{MUSCLE_BY_ID[m].label}</span>)}</div>}
+                  {chosenIndex !== state.nextTemplate % state.templates.length && <p className="tiny muted">Doing this one moves the rotation on, so the other workout comes up next.</p>}
+                </>
+              ) : (
+                <>
+                  <h2>Custom workout</h2>
+                  <p className="muted small">Start empty and add whatever exercises you do. It's saved to your history and progress, but doesn't change the A/B rotation.</p>
+                </>
+              )}
               {slot.kind === 'rest' && <p className="muted small">Not a planned day, but if you've got time, go for it. Missed a session? Just carry on with the next one.</p>}
-              <button className="primary big" onClick={() => startSession(state.nextTemplate)}><Icon name="dumbbell" />Start workout</button>
-              <button className="ghost" onClick={onLogRun}>Log a run instead</button>
+              <button className="primary big" onClick={() => startSession(chosenIndex)}><Icon name="dumbbell" />Start {chosen ? chosen.name : 'custom workout'}</button>
+              <button className="ghost" onClick={liftInstead ? () => setLiftInstead(false) : onLogRun}>{liftInstead ? 'Back to run day' : 'Log a run instead'}</button>
             </>
           )}
         </div>

@@ -105,7 +105,7 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
               ? <span className="timer">{new Date(session.date).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</span>
               : <span className="timer"><Icon name="clock" size={14} />{elapsedStr}</span>}
           </div>
-          <div className="progress"><div style={{ width: `${(doneSets / totalSets) * 100}%` }} /></div>
+          <div className="progress"><div style={{ width: `${totalSets ? (doneSets / totalSets) * 100 : 0}%` }} /></div>
         </div>
         <span className="muted small num">{doneSets}/{totalSets}</span>
       </header>
@@ -177,7 +177,8 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
         );
       })}
 
-      <button className="ghost" onClick={() => setAdding(true)}><Icon name="plus" size={16} />Add exercise</button>
+      {session.entries.length === 0 && <div className="card empty"><Icon name="dumbbell" size={28} /><p className="muted small">Add the exercises you're doing. Each starts with 3 sets. Use + Set for more; sets you don't tick aren't saved.</p></div>}
+      <button className={session.entries.length ? 'ghost' : 'primary big'} onClick={() => setAdding(true)}><Icon name="plus" size={16} />Add exercise</button>
       {session.backdated && <p className="tiny muted">Logging a past workout: enter the weight and reps for each set you did and tick it. Unticked sets aren't saved.</p>}
 
       {sessionPrs > 0 && <div className="pr-toast"><Icon name="trophy" size={18} />{sessionPrs} personal record{sessionPrs === 1 ? '' : 's'} this workout</div>}
