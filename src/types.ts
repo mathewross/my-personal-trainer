@@ -41,6 +41,8 @@ export interface Session {
   entries: LoggedExercise[];
   notes?: string;
   finished: boolean;
+  /** Logged after the fact (no live timers). */
+  backdated?: boolean;
   /** ISO time the workout was finished. */
   endedAt?: string;
 }

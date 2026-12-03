@@ -6,6 +6,7 @@ import { bests, score } from '../lib/stats';
 import { Icon } from '../components/Icon';
 import { fmtRest } from '../lib/stats';
 import { openExercise } from './ExerciseDetail';
+import { ExercisePicker } from './Plan';
 import type { LoggedExercise, Session } from '../types';
 
 function updateSession(id: string, fn: (s: Session) => Session) {
@@ -19,6 +20,7 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
   const [now, setNow] = useState(Date.now());
   const [swapFor, setSwapFor] = useState<number | null>(null);
   const [open, setOpen] = useState(0);
+  const [adding, setAdding] = useState(false);
 
   useEffect(() => {
     if (rest) return;
@@ -49,7 +51,7 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
     const wasDone = entry.sets[k].done;
     setEntry(i, (e) => ({ ...e, sets: e.sets.map((st, j) => (j === k ? { ...st, done: !st.done } : st)) }));
     if (!wasDone) {
-      setRest({ end: Date.now() + entry.restSec * 1000, total: entry.restSec });
+      if (!session.backdated) setRest({ end: Date.now() + entry.restSec * 1000, total: entry.restSec });
       setNow(Date.now());
       const allDone = entry.sets.every((st, j) => (j === k ? true : st.done));
       if (allDone && i < session.entries.length - 1) setOpen(i + 1);
@@ -57,13 +59,21 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
   };
 
   const finish = () => {
+    if (!session.entries.some((e) => e.sets.some((x) => x.done))) {
+      alert('Tick the sets you did first (the ✓ button on each row). Only ticked sets are saved.');
+      return;
+    }
     const tplIndex = state.templates.findIndex((t) => t.id === session.templateId);
+    // A backdated workout only moves the rotation on if it's the most recent one.
+    const isLatest = !state.sessions.some((s) => s.finished && s.id !== session.id && s.date > session.date);
     setState((st) => ({
       ...st,
       activeSessionId: undefined,
-      programStart: st.programStart ?? session.date,
-      nextTemplate: tplIndex >= 0 ? (tplIndex + 1) % st.templates.length : st.nextTemplate,
-      sessions: st.sessions.map((s) => (s.id === session.id ? { ...s, finished: true, endedAt: new Date().toISOString() } : s)),
+      programStart: st.programStart && st.programStart < session.date ? st.programStart : session.date,
+      nextTemplate: tplIndex >= 0 && isLatest ? (tplIndex + 1) % st.templates.length : st.nextTemplate,
+      sessions: st.sessions
+        .map((s) => (s.id === session.id ? { ...s, finished: true, endedAt: session.backdated ? undefined : new Date().toISOString() } : s))
+        .sort((a, b) => a.date.localeCompare(b.date)),
     }));
     window.dispatchEvent(new CustomEvent('mpt:summary', { detail: session.id }));
   };
@@ -91,7 +101,9 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
         <div>
           <div className="row between">
             <h2>{session.templateName}</h2>
-            <span className="timer"><Icon name="clock" size={14} />{elapsedStr}</span>
+            {session.backdated
+              ? <span className="timer">{new Date(session.date).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+              : <span className="timer"><Icon name="clock" size={14} />{elapsedStr}</span>}
           </div>
           <div className="progress"><div style={{ width: `${(doneSets / totalSets) * 100}%` }} /></div>
         </div>
@@ -152,6 +164,7 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
                   <button className="ghost" onClick={() => setEntry(i, (e) => ({ ...e, sets: [...e.sets, { ...e.sets[e.sets.length - 1], done: false }] }))}>+ Set</button>
                   <button className="ghost" onClick={() => setSwapFor(i)}><Icon name="swap" size={16} />Alternative</button>
                   <button className="ghost" onClick={() => openExercise(entry.exerciseId)}><Icon name="chart" size={16} />History</button>
+                  <button className="ghost danger" onClick={() => confirm(`Remove ${ex?.name ?? 'this exercise'} from this workout?`) && updateSession(session.id, (s) => ({ ...s, entries: s.entries.filter((_, j) => j !== i) }))}><Icon name="trash" size={16} />Remove</button>
                 </div>
               </>
             )}
@@ -159,10 +172,13 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
         );
       })}
 
+      <button className="ghost" onClick={() => setAdding(true)}><Icon name="plus" size={16} />Add exercise</button>
+      {session.backdated && <p className="tiny muted">Logging a past workout: enter the weight and reps for each set you did and tick it. Unticked sets aren't saved.</p>}
+
       {sessionPrs > 0 && <div className="pr-toast"><Icon name="trophy" size={18} />{sessionPrs} personal record{sessionPrs === 1 ? '' : 's'} this workout</div>}
       <div className="row end">
         <button className="ghost danger" onClick={discard}>Discard</button>
-        <button className="primary big" onClick={finish}>Finish workout</button>
+        <button className="primary big" onClick={finish}>{session.backdated ? 'Save workout' : 'Finish workout'}</button>
       </div>
 
       {rest && (
@@ -174,6 +190,17 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
             <button onClick={() => setRest(null)}>Skip</button>
           </span>
         </div>
+      )}
+
+      {adding && (
+        <ExercisePicker
+          onClose={() => setAdding(false)}
+          onPick={(id) => {
+            updateSession(session.id, (s) => ({ ...s, entries: [...s.entries, buildEntry(previous, id, id, { sets: 3, repMin: 8, repMax: 12, restSec: 90 })] }));
+            setOpen(session.entries.length);
+            setAdding(false);
+          }}
+        />
       )}
 
       {swapFor !== null && (

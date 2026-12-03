@@ -9,6 +9,7 @@ import { MuscleMap } from '../components/MuscleMap';
 import { Icon } from '../components/Icon';
 import { openExercise } from './ExerciseDetail';
 import { Body } from './Body';
+import { PastWorkoutSheet } from './Today';
 
 type Seg = 'overview' | 'strength' | 'body';
 
@@ -125,11 +126,14 @@ function Tile({ icon, label, value, unit, gold }: { icon: Parameters<typeof Icon
 
 function Strength() {
   const sessions = useStore((s) => s.sessions);
+  const [past, setPast] = useState(false);
   const finished = sessions.filter((s) => s.finished);
   const performed = performedExercises(sessions);
   const [shown, setShown] = useState(15);
 
-  if (!performed.length) return <div className="card empty"><Icon name="chart" size={32} /><p className="muted">Finish your first workout and your strength trends will show up here.</p></div>;
+  const pastBtn = <button className="ghost" onClick={() => setPast(true)}><Icon name="plus" size={16} />Log a past workout</button>;
+  const pastSheet = past && <PastWorkoutSheet onClose={() => setPast(false)} />;
+  if (!performed.length) return <><div className="card empty"><Icon name="chart" size={32} /><p className="muted">Finish your first workout and your strength trends will show up here.</p></div>{pastBtn}{pastSheet}</>;
 
   return (
     <>
@@ -153,7 +157,9 @@ function Strength() {
       </div>
       <p className="tiny muted">Trend line = estimated 1-rep max over your last 10 sessions. % change since you first logged it. Tap an exercise for the full chart and records.</p>
 
-      <h3 className="section">Workouts</h3>
+      <div className="section-row"><h3>Workouts</h3></div>
+      {pastBtn}
+      {pastSheet}
       {[...finished].reverse().slice(0, shown).map((s) => (
         <details key={s.id} className="card">
           <summary className="row between">

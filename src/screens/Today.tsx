@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { getState, setState, uid, useStore } from '../store';
 import { DAY_SHORT, fmtDate, formatDuration, formatPace, prepareEntry, todayIndex, weeklyPlan } from '../lib/coach';
 import { MUSCLE_BY_ID, primaryMuscles, type MuscleId } from '../data/muscles';
@@ -13,13 +14,15 @@ import { InsightCard } from './Coach';
 import { isStandalone, promptInstall, useCanInstall } from '../lib/install';
 import { inAndroidApp } from '../lib/native';
 
-export function startSession(templateIndex: number) {
+export function startSession(templateIndex: number, date?: Date) {
   const s = getState();
   const tpl = s.templates[templateIndex];
   if (!tpl) return;
+  if (s.activeSessionId) { alert('Finish or discard the workout in progress first.'); return; }
   const session: Session = {
     id: uid(),
-    date: new Date().toISOString(),
+    date: (date ?? new Date()).toISOString(),
+    backdated: date ? true : undefined,
     templateId: tpl.id,
     templateName: tpl.name,
     entries: tpl.items.map((it) => prepareEntry(s, it)),
@@ -27,6 +30,35 @@ export function startSession(templateIndex: number) {
   };
   setState((st) => ({ ...st, sessions: [...st.sessions, session], activeSessionId: session.id }));
   window.dispatchEvent(new Event('mpt:open-workout'));
+}
+
+/** Sheet for logging a workout you did earlier (before using the app, or forgot to log). */
+export function PastWorkoutSheet({ onClose }: { onClose: () => void }) {
+  const templates = useStore((s) => s.templates);
+  const yesterday = new Date(Date.now() - 86400000);
+  const local = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const [tpl, setTpl] = useState(0);
+  const [date, setDate] = useState(local(yesterday));
+  const [time, setTime] = useState('18:00');
+  const when = new Date(`${date}T${time || '12:00'}:00`);
+  const valid = !isNaN(when.getTime()) && when.getTime() <= Date.now();
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <h3>Log a past workout</h3>
+        <p className="muted small">Pick the workout closest to what you did. You can then swap, add or remove exercises and enter your weights and reps. Only ticked sets are saved.</p>
+        <div className="chips">
+          {templates.map((t, i) => <button key={t.id} className={`chip ${tpl === i ? 'on' : ''}`} onClick={() => setTpl(i)}>{t.name}</button>)}
+        </div>
+        <div className="row">
+          <label>Date<input type="date" value={date} max={local(new Date())} onChange={(e) => setDate(e.target.value)} /></label>
+          <label>Time<input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
+        </div>
+        <button className="primary big" disabled={!valid} onClick={() => { onClose(); startSession(tpl, when); }}>Enter sets</button>
+        <button className="ghost" onClick={onClose}>Cancel</button>
+      </div>
+    </div>
+  );
 }
 
 export function templateMuscles(items: { exerciseId: string }[]) {
@@ -68,6 +100,7 @@ export function Today({ onLogRun, onResume, onCheckIn, go }: { onLogRun: () => v
   const greeting = state.profile.name ? `Hi ${state.profile.name}` : 'Hi there';
   const recentPrs = allPrs(state.sessions).filter((p) => Date.now() - new Date(p.date).getTime() < 14 * 86400000).slice(0, 3);
   const nextMuscles = next ? templateMuscles(next.items) : [];
+  const [past, setPast] = useState(false);
 
   return (
     <div className="screen">
@@ -161,6 +194,7 @@ export function Today({ onLogRun, onResume, onCheckIn, go }: { onLogRun: () => v
           <div className="row tight"><Ring value={runsThisWeek.length} max={runsPlanned} color="var(--run)">{runsThisWeek.length}/{runsPlanned}</Ring><span className="small muted">runs</span></div>
           <div className="right"><b className="num" style={{ fontSize: 22 }}>{kmThisWeek.toFixed(1)}</b><span className="small muted"> km</span>{state.coach.weeklyKm ? <p className="tiny muted" style={{ margin: 0 }}>of {state.coach.weeklyKm} km target</p> : null}</div>
         </div>
+        <button className="link small" style={{ marginTop: 10 }} onClick={() => setPast(true)}>+ Log a workout you did earlier</button>
       </div>
 
       {state.coach.focus?.length ? (
@@ -195,6 +229,7 @@ export function Today({ onLogRun, onResume, onCheckIn, go }: { onLogRun: () => v
           <span className="chev"><Icon name="chevron" size={18} /></span>
         </button>
       )}
+      {past && <PastWorkoutSheet onClose={() => setPast(false)} />}
     </div>
   );
 }

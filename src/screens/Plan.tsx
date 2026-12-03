@@ -148,7 +148,7 @@ function ItemEditor({ templateId, index, item, last }: { templateId: string; ind
   );
 }
 
-function ExercisePicker({ onClose, onPick }: { onClose: () => void; onPick: (id: string) => void }) {
+export function ExercisePicker({ onClose, onPick }: { onClose: () => void; onPick: (id: string) => void }) {
   const equipment = useStore((s) => s.equipment);
   const [q, setQ] = useState('');
   const groups = Object.keys(PATTERN_LABEL) as Pattern[];
