@@ -17,6 +17,7 @@ const initial = (): AppState => ({
   sessions: [],
   runs: [],
   checkIns: [],
+  weighIns: [],
   coachLog: [],
   coach: {},
   onboarded: false,
@@ -68,3 +69,13 @@ export function useStore<T>(select: (s: AppState) => T): T {
 }
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+
+/** Record a weigh-in, replacing any earlier one on the same day. */
+export function logWeight(kg: number, date = new Date()) {
+  const key = (d: string | Date) => new Date(d).toDateString();
+  setState((s) => ({
+    ...s,
+    weighIns: [...(s.weighIns ?? []).filter((w) => key(w.date) !== key(date)), { date: date.toISOString(), kg }].sort((a, b) => a.date.localeCompare(b.date)),
+    profile: { ...s.profile, weightKg: kg },
+  }));
+}

@@ -7,6 +7,7 @@ import { EXERCISE_BY_ID } from '../data/exercises';
 import { Icon } from '../components/Icon';
 import { Ring } from '../components/charts';
 import { openExercise } from './ExerciseDetail';
+import { WeighInCard } from './Body';
 import type { Session } from '../types';
 import type { Tab } from '../App';
 import { analyze } from '../lib/insights';
@@ -169,6 +170,8 @@ export function Today({ onLogRun, onResume, onCheckIn, go }: { onLogRun: () => v
           )}
         </div>
       )}
+
+      <WeighInCard />
 
       <div className="card">
         <div className="card-head">

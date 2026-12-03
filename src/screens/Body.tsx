@@ -5,6 +5,9 @@ import { fmtDate } from '../lib/coach';
 import type { CheckIn } from '../types';
 import { Spark, TrendChart } from '../components/charts';
 import { weightTrend } from '../lib/insights';
+import { allWeights, rollingAverage, todaysWeight, weeklyAverages } from '../lib/weight';
+import { logWeight } from '../store';
+import { Icon } from '../components/Icon';
 
 type Pose = 'front' | 'side' | 'back';
 const POSES: Pose[] = ['front', 'side', 'back'];
@@ -27,7 +30,9 @@ export function Body({ onCheckIn }: { onCheckIn: () => void }) {
   const withPhotos = checkIns.filter((c) => c.photos.length);
   const [a, setA] = useState(0);
   const [pose, setPose] = useState<Pose>('front');
-  const weights = checkIns.filter((c) => c.weightKg).map((c) => ({ date: c.date, w: c.weightKg! }));
+  const weights = allWeights(state);
+  const avg = rollingAverage(weights);
+  const weeks = weeklyAverages(weights);
   const waists = checkIns.filter((c) => c.waistCm).map((c) => ({ date: c.date, cm: c.waistCm! }));
   const wellbeing = checkIns.filter((c) => c.sleep || c.energy);
   const trend = weightTrend(state, Date.now());
@@ -38,27 +43,53 @@ export function Body({ onCheckIn }: { onCheckIn: () => void }) {
     <>
       <button className="primary big" onClick={onCheckIn}>+ New check-in</button>
 
+      <WeighInCard />
+
       <div className="card">
         <div className="card-head">
           <h3>Body weight</h3>
-          {trend && <span className={`pill ${Math.abs(trend.perWeekKg) < 0.05 ? '' : 'green'}`}>{trend.perWeekKg >= 0 ? '+' : ''}{trend.perWeekKg.toFixed(2)} kg/week</span>}
+          {trend && <span className="pill">{trend.perWeekKg >= 0 ? '+' : ''}{trend.perWeekKg.toFixed(2)} kg/week</span>}
         </div>
         {weights.length >= 2 ? (
           <>
             <TrendChart
-              ariaLabel="Body weight over time"
-              points={weights.map((x) => ({ t: new Date(x.date).getTime(), v: x.w }))}
-              format={(v) => `${Math.round(v * 10) / 10} kg`}
+              ariaLabel="Body weight: daily readings and 7-day average"
+              hideLineDots
+              points={avg.map((x, i) => ({ t: new Date(x.date).getTime(), v: Math.round(x.kg * 100) / 100, note: `Weighed ${weights[i].kg} kg · avg of ${x.n}` }))}
+              dots={weights.map((x) => ({ t: new Date(x.date).getTime(), v: x.kg }))}
+              format={(v) => `${Math.round(v * 10) / 10} kg avg`}
               axisFormat={(v) => String(Math.round(v * 10) / 10)}
             />
-            <p className="muted small">
-              {weights[0].w} kg ({fmtDate(weights[0].date)}) → {weights[weights.length - 1].w} kg ({fmtDate(weights[weights.length - 1].date)})
-            </p>
+            <div className="legend" style={{ marginTop: 6 }}>
+              <span><i className="sw lift" style={{ height: 3, borderRadius: 2 }} />7-day average</span>
+              <span><i className="sw" style={{ background: 'var(--muted)', borderRadius: '50%', opacity: 0.6 }} />Daily weigh-in</span>
+            </div>
+            <p className="tiny muted">Daily weight swings 1–2 kg with water, salt and food. The 7-day average smooths that out, so judge progress by the line, not single days.</p>
           </>
         ) : (
-          <p className="muted small">Log your weight in a couple of check-ins to see the trend. Weigh in the same conditions each time, e.g. first thing in the morning.</p>
+          <p className="muted small">Weigh yourself each morning (after the toilet, before eating or drinking) and log it above. After a few days you'll see a smoothed trend line.</p>
         )}
       </div>
+
+      {weeks.length >= 1 && (
+        <div className="card">
+          <div className="card-head"><h3>Weekly averages</h3><span className="tiny muted">Mon–Sun</span></div>
+          <div className="list">
+            {[...weeks].reverse().slice(0, 8).map((w) => (
+              <div key={w.start.getTime()} className="list-row">
+                <div className="grow">
+                  <p><b>Week of {w.start.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</b></p>
+                  <p className="tiny muted">{w.n} weigh-in{w.n === 1 ? '' : 's'}{w.n < 3 ? ' · add more for a reliable average' : ''}</p>
+                </div>
+                <div className="right">
+                  <b className="num">{w.avg.toFixed(1)} kg</b>
+                  {w.change !== undefined && <p className={`tiny num ${Math.abs(w.change) < 0.05 ? 'muted' : ''}`} style={{ margin: 0 }}>{w.change >= 0 ? '+' : '−'}{Math.abs(w.change).toFixed(2)} kg ({w.change >= 0 ? '+' : '−'}{Math.abs((w.change / (w.avg - w.change)) * 100).toFixed(1)}%)</p>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {waists.length >= 2 && (
         <div className="card">
@@ -177,6 +208,7 @@ export function CheckInForm({ onClose }: { onClose: () => void }) {
       setState((s) => ({
         ...s,
         checkIns: [...s.checkIns, entry],
+        weighIns: entry.weightKg ? [...(s.weighIns ?? []).filter((w) => new Date(w.date).toDateString() !== new Date().toDateString()), { date: entry.date, kg: entry.weightKg }] : s.weighIns,
         profile: entry.weightKg ? { ...s.profile, weightKg: entry.weightKg } : s.profile,
       }));
       onClose();
@@ -220,3 +252,49 @@ export function CheckInForm({ onClose }: { onClose: () => void }) {
   );
 }
 
+
+/** Quick daily weigh-in. Shows today's reading once logged, with this week's average so far. */
+export function WeighInCard() {
+  const state = useStore((s) => s);
+  const today = todaysWeight(state);
+  const weeks = weeklyAverages(allWeights(state));
+  const thisWeek = weeks[weeks.length - 1];
+  const isThisWeek = thisWeek && Date.now() - thisWeek.start.getTime() < 7 * 86400000;
+  const last = allWeights(state).slice(-1)[0];
+  const [editing, setEditing] = useState(false);
+  const [val, setVal] = useState('');
+  const save = () => {
+    const kg = parseFloat(val.replace(',', '.'));
+    if (!(kg > 20 && kg < 400)) return;
+    logWeight(Math.round(kg * 10) / 10);
+    setEditing(false);
+  };
+  return (
+    <div className="card">
+      <div className="row between">
+        <div className="row tight" style={{ gap: 10 }}>
+          <span className="avatar"><Icon name="scale" size={18} /></span>
+          <div>
+            <p className="tiny muted" style={{ margin: 0 }}>Today's weight</p>
+            {today && !editing ? <b className="num" style={{ fontSize: 20 }}>{today.kg} kg</b> : <p className="small" style={{ margin: 0 }}>Weigh in each morning</p>}
+          </div>
+        </div>
+        {today && !editing ? (
+          <button className="ghost small-btn" onClick={() => { setVal(String(today.kg)); setEditing(true); }}>Edit</button>
+        ) : (
+          <div className="row tight">
+            <input style={{ width: 84, textAlign: 'center', fontWeight: 700 }} type="text" inputMode="decimal" placeholder={last ? String(last.kg) : 'kg'} value={val}
+              onChange={(e) => setVal(e.target.value.replace(/[^0-9.,]/g, ''))} onKeyDown={(e) => e.key === 'Enter' && save()} />
+            <button className="primary small-btn" style={{ padding: '11px 14px' }} disabled={!val} onClick={save}>Save</button>
+          </div>
+        )}
+      </div>
+      {isThisWeek && (
+        <p className="tiny muted" style={{ margin: '8px 0 0' }}>
+          This week's average: <b className="text">{thisWeek.avg.toFixed(1)} kg</b> from {thisWeek.n} reading{thisWeek.n === 1 ? '' : 's'}
+          {thisWeek.change !== undefined && <> · {thisWeek.change >= 0 ? '+' : '−'}{Math.abs(thisWeek.change).toFixed(2)} kg vs last week</>}
+        </p>
+      )}
+    </div>
+  );
+}

@@ -1,6 +1,7 @@
 import type { AppState, TemplateItem } from '../types';
 import { EQUIPMENT, EXERCISES, EXERCISE_BY_ID, PATTERN_LABEL } from '../data/exercises';
 import { analyze, runLoad, weeklySetsPerMuscle, weightTrend } from './insights';
+import { allWeights, weeklyAverages } from './weight';
 import { DAY_SHORT, e1rm, formatDuration, formatPace, weeklyPlan } from './coach';
 import { uid } from '../store';
 
@@ -140,7 +141,9 @@ export function buildCoachPack(state: AppState, opts: { assessment?: boolean; ph
   if (!cis.length) P('_None yet._');
   for (const c of cis) P(`- ${d(c.date)}: ${c.weightKg ? c.weightKg + ' kg' : 'no weight'}${c.waistCm ? `, waist ${c.waistCm} cm` : ''}, sleep ${c.sleep}/5, energy ${c.energy}/5, stress ${c.stress}/5, soreness ${c.soreness}/5${c.notes ? `. Notes: "${c.notes}"` : ''}${c.photos.length ? ` [photos: ${c.photos.map((x) => x.pose).join(', ')}]` : ''}`);
   const wt = weightTrend(state, now);
-  if (wt) P(`Weight trend: ${wt.perWeekKg.toFixed(2)} kg/week (${wt.perWeekPct.toFixed(2)}%/week).`);
+  if (wt) P(`Weight trend (regression over ${wt.readings} weigh-ins, last 8 weeks): ${wt.perWeekKg.toFixed(2)} kg/week (${wt.perWeekPct.toFixed(2)}%/week).`);
+  const wk = weeklyAverages(allWeights(state)).slice(-8);
+  if (wk.length) P('Weekly average weight (Mon–Sun): ' + wk.map((w) => `w/c ${d(w.start.toISOString())} ${w.avg.toFixed(1)} kg (${w.n} weigh-in${w.n === 1 ? '' : 's'}${w.change !== undefined ? `, ${w.change >= 0 ? '+' : ''}${w.change.toFixed(2)}` : ''})`).join('; '));
   if (opts.photoNames?.length) P(`Attached photos: ${opts.photoNames.join(', ')}. Compare earliest vs latest.`);
   P();
 

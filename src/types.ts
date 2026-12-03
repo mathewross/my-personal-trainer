@@ -128,5 +128,7 @@ export interface AppState {
   activeSessionId?: string;
   /** Up to 3 muscles to prioritise (raises their weekly set target). */
   focusMuscles?: MuscleId[];
+  /** Daily weigh-ins, one per day. */
+  weighIns?: { date: string; kg: number }[];
   theme?: 'dark' | 'light' | 'auto';
 }

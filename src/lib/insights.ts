@@ -2,6 +2,7 @@ import type { AppState, Run, Session } from '../types';
 import { EXERCISE_BY_ID } from '../data/exercises';
 import { MUSCLES, MUSCLE_BY_ID, ZONES } from '../data/muscles';
 import { muscleTarget, score, weeklyMuscleSets } from './stats';
+import { allWeights } from './weight';
 import { weeklyPlan } from './coach';
 
 export type Level = 'good' | 'info' | 'warn';
@@ -44,13 +45,16 @@ export function runLoad(runs: Run[], now: number) {
 }
 
 export function weightTrend(state: AppState, now: number) {
-  const pts = state.checkIns.filter((c) => c.weightKg && daysAgo(c.date, now) <= 56).map((c) => ({ t: new Date(c.date).getTime() / DAY, w: c.weightKg! }));
+  // Regression over every weigh-in in the last 8 weeks (daily readings make this far less noisy).
+  const pts = allWeights(state).filter((w) => daysAgo(w.date, now) <= 56).map((w) => ({ t: new Date(w.date).getTime() / DAY, w: w.kg }));
   if (pts.length < 2 || pts[pts.length - 1].t - pts[0].t < 10) return undefined;
   const n = pts.length;
   const mt = pts.reduce((a, p) => a + p.t, 0) / n, mw = pts.reduce((a, p) => a + p.w, 0) / n;
   const slope = pts.reduce((a, p) => a + (p.t - mt) * (p.w - mw), 0) / pts.reduce((a, p) => a + (p.t - mt) ** 2, 0);
   const perWeekKg = slope * 7;
-  return { perWeekKg, perWeekPct: (perWeekKg / mw) * 100, latest: pts[n - 1].w };
+  const recent = pts.filter((p) => p.t > now / DAY - 7);
+  const latest = recent.length ? recent.reduce((a, p) => a + p.w, 0) / recent.length : pts[n - 1].w;
+  return { perWeekKg, perWeekPct: (perWeekKg / mw) * 100, latest: Math.round(latest * 10) / 10, readings: n };
 }
 
 export function analyze(state: AppState, now = Date.now()): Insight[] {

@@ -52,8 +52,11 @@ export interface TrendPoint { t: number; v: number; mark?: boolean; note?: strin
  * Single-series line chart over time with a crosshair tooltip. `invert` flips the y-axis
  * (for pace, where lower is better, so "up" still means "improving").
  */
-export function TrendChart({ points, format, color = 'var(--accent)', height = 200, invert, ariaLabel, axisFormat }: {
+export function TrendChart({ points, format, color = 'var(--accent)', height = 200, invert, ariaLabel, axisFormat, dots, hideLineDots }: {
   points: TrendPoint[];
+  /** Optional raw readings drawn as faint dots behind the line (e.g. daily weights under a 7-day average). */
+  dots?: TrendPoint[];
+  hideLineDots?: boolean;
   format: (v: number) => string;
   axisFormat?: (v: number) => string;
   color?: string;
@@ -68,10 +71,10 @@ export function TrendChart({ points, format, color = 'var(--accent)', height = 2
   if (points.length < 2) return <p className="muted small">Not enough data for a trend yet.</p>;
 
   const padL = 40, padR = 10, padT = 46, padB = 22;
-  const vs = points.map((p) => p.v);
+  const vs = [...points, ...(dots ?? [])].map((p) => p.v);
   const ticks = niceTicks(Math.min(...vs), Math.max(...vs));
   const lo = ticks[0], hi = ticks[ticks.length - 1];
-  const t0 = points[0].t, t1 = points[points.length - 1].t;
+  const t0 = Math.min(points[0].t, dots?.[0]?.t ?? Infinity), t1 = Math.max(points[points.length - 1].t, dots?.[dots.length - 1]?.t ?? -Infinity);
   const X = (t: number) => padL + ((t - t0) / (t1 - t0 || 1)) * (width - padL - padR);
   const Yr = (v: number) => (v - lo) / (hi - lo || 1);
   const Y = (v: number) => padT + (invert ? Yr(v) : 1 - Yr(v)) * (height - padT - padB);
@@ -108,7 +111,8 @@ export function TrendChart({ points, format, color = 'var(--accent)', height = 2
         <text x={width - padR} y={height - 5} textAnchor="end" className="axis">{shortDate(t1)}</text>
         <path d={area} fill={`url(#${gid})`} />
         <path d={d} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-        {showDots && points.map((p, i) => !p.mark && <circle key={i} cx={X(p.t)} cy={Y(p.v)} r={3} fill={color} stroke="var(--card)" strokeWidth={2} />)}
+        {dots?.map((p, i) => <circle key={`d${i}`} cx={X(p.t)} cy={Y(p.v)} r={3} fill="var(--muted)" opacity={0.55} />)}
+        {showDots && !hideLineDots && points.map((p, i) => !p.mark && <circle key={i} cx={X(p.t)} cy={Y(p.v)} r={3} fill={color} stroke="var(--card)" strokeWidth={2} />)}
         {points.map((p, i) => p.mark && <circle key={`m${i}`} cx={X(p.t)} cy={Y(p.v)} r={5} fill="var(--gold)" stroke="var(--card)" strokeWidth={2} />)}
         {h && (
           <g>
