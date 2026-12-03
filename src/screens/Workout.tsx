@@ -117,6 +117,8 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
         const swapped = entry.exerciseId !== entry.plannedId;
         const isOpen = open === i;
         const prs = prSets(previous, session.id, entry);
+        const bw = !!ex && ex.equipment.length === 0 || entry.exerciseId === 'pull_up';
+        const assisted = entry.exerciseId === 'assisted_pull_up' || entry.exerciseId === 'assisted_dip';
         const g = gainVsLast(previous, entry);
         return (
           <div key={i} className={`card exercise ${complete ? 'complete' : ''}`}>
@@ -142,14 +144,17 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
               <>
                 <p className={`hint ${target.kind}`}>{target.message}</p>
                 {ex?.cue && <p className="muted small">{ex.cue}</p>}
+                {bw && <p className="tiny muted">Bodyweight exercise: leave kg empty for normal reps, or enter the extra weight if you use a belt or vest.</p>}
+                {assisted && <p className="tiny muted">Enter the assistance weight shown on the machine. Lower = harder, so aim to bring it down over time.</p>}
                 <div className="sets">
-                  <div className="set-row head small muted"><span>Set</span><span>kg</span><span>Reps</span><span /></div>
+                  <div className="set-row head small muted"><span>Set</span><span>{bw ? '+kg' : assisted ? 'Assist kg' : 'kg'}</span><span>Reps</span><span /></div>
                   {entry.sets.map((st, k) => (
                     <div key={k} className={`set-row ${st.done ? 'done' : ''}`}>
                       <span className={`set-no ${prs[k] ? 'pr' : ''}`}>{prs[k] ? <Icon name="trophy" size={16} title="Personal record" /> : k + 1}</span>
-                      <input
-                        type="number" inputMode="decimal" step="0.5" value={st.weight}
-                        onChange={(e) => setEntry(i, (en) => ({ ...en, sets: en.sets.map((x, j) => (j >= k && !x.done ? { ...x, weight: Number(e.target.value) } : x)) }))}
+                      <WeightInput
+                        value={st.weight}
+                        placeholder={bw ? 'BW' : '0'}
+                        onChange={(w) => setEntry(i, (en) => ({ ...en, sets: en.sets.map((x, j) => (j >= k && !x.done ? { ...x, weight: w } : x)) }))}
                       />
                       <div className="stepper">
                         <button onClick={() => setEntry(i, (en) => ({ ...en, sets: en.sets.map((x, j) => (j === k ? { ...x, reps: Math.max(0, x.reps - 1) } : x)) }))}>−</button>
@@ -219,8 +224,33 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
   );
 }
 
+/**
+ * Weight box that keeps what you type as text, so typing "60" into a 0 shows "60" (not "060").
+ * 0 shows as empty with a placeholder; the whole value is selected on focus for quick overwrite.
+ */
+function WeightInput({ value, onChange, placeholder }: { value: number; onChange: (v: number) => void; placeholder: string }) {
+  const [text, setText] = useState(value ? String(value) : '');
+  const [focused, setFocused] = useState(false);
+  useEffect(() => { if (!focused) setText(value ? String(value) : ''); }, [value, focused]);
+  return (
+    <input
+      type="text" inputMode="decimal" value={text} placeholder={placeholder}
+      onFocus={(e) => { setFocused(true); e.target.select(); }}
+      onBlur={() => setFocused(false)}
+      onChange={(e) => {
+        const t = e.target.value.replace(',', '.').replace(/[^0-9.]/g, '');
+        setText(t);
+        const n = parseFloat(t);
+        onChange(Number.isFinite(n) ? n : 0);
+      }}
+    />
+  );
+}
+
 /** For each set: is it done and better than anything before (by est. 1RM or weight)? First-ever session isn't a PR. */
 function prSets(previous: Session[], sessionId: string, entry: LoggedExercise): boolean[] {
+  // Assisted machines: lower is better, so "heavier" isn't a record.
+  if (entry.exerciseId.startsWith('assisted_')) return entry.sets.map(() => false);
   const b = bests(previous, entry.exerciseId, sessionId);
   if (!b.e1rm) return entry.sets.map(() => false);
   let e = b.e1rm, w = b.weight;
