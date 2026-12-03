@@ -25,6 +25,19 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+
+      # Android wrapper app → published next to the site as my-personal-trainer.apk
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Build APK
+        run: gradle -p android assembleRelease --no-daemon
+      - run: cp android/app/build/outputs/apk/release/app-release.apk dist/my-personal-trainer.apk
+
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist

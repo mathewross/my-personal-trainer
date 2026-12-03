@@ -4,7 +4,8 @@ import type { Session } from '../types';
 import type { Tab } from '../App';
 import { analyze } from '../lib/insights';
 import { InsightCard } from './Coach';
-import { promptInstall, useCanInstall } from '../lib/install';
+import { isStandalone, promptInstall, useCanInstall } from '../lib/install';
+import { inAndroidApp } from '../lib/native';
 
 export function startSession(templateIndex: number) {
   const s = getState();
@@ -59,6 +60,13 @@ export function Today({ onLogRun, onResume, onCheckIn, go }: { onLogRun: () => v
         <div className="card row between">
           <span className="small">Install this as an app on your phone for full-screen, offline use.</span>
           <button className="primary" onClick={promptInstall}>Install</button>
+        </div>
+      )}
+
+      {!canInstall && !inAndroidApp() && !isStandalone() && /Android/i.test(navigator.userAgent) && (
+        <div className="card row between">
+          <span className="small">Get the Android app for full-screen use.</span>
+          <a className="primary" href="my-personal-trainer.apk" download>Download</a>
         </div>
       )}
 

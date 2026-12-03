@@ -1,0 +1,43 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'io.github.mathewross.trainer'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'io.github.mathewross.trainer'
+        minSdk 29
+        targetSdk 34
+        versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+        versionName '1.0.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+    }
+
+    // Personal sideloaded app: the signing key lives in the repo so every CI build can
+    // update the installed app in place. It protects nothing secret (the app only loads the public site).
+    signingConfigs {
+        release {
+            storeFile file('../release.keystore')
+            storePassword 'trainer-app'
+            keyAlias 'trainer'
+            keyPassword 'trainer-app'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+}

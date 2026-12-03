@@ -3,6 +3,7 @@ import { EQUIPMENT } from '../data/exercises';
 import { DAY_SHORT } from '../lib/coach';
 import type { AppState } from '../types';
 import { Diagnostics } from './Diagnostics';
+import { inAndroidApp, saveFile } from '../lib/native';
 import { blobToDataUrl, dataUrlToBlob, getPhoto, putPhoto } from '../lib/photos';
 
 export function Me() {
@@ -17,10 +18,7 @@ export function Me() {
       if (b) photos[p.id] = await blobToDataUrl(b);
     }
     const blob = new Blob([JSON.stringify({ ...s, _photos: photos })], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `trainer-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
+    await saveFile(`trainer-backup-${new Date().toISOString().slice(0, 10)}.json`, blob);
   };
 
   const importData = (file: File) => {
@@ -92,6 +90,13 @@ export function Me() {
         </div>
         <button className="ghost danger" onClick={() => confirm('Erase ALL data and start over?') && resetState()}>Reset everything</button>
       </div>
+      {!inAndroidApp() && /Android/i.test(navigator.userAgent) && (
+        <div className="card">
+          <h3>Android app</h3>
+          <p className="muted small">Can't install from Chrome? Download the app directly. It opens this same site full-screen, with proper sharing and saving. Its data is separate from Chrome's, so export a backup here first and import it in the app.</p>
+          <a className="primary big file-pick" href="my-personal-trainer.apk" download>Download Android app (.apk)</a>
+        </div>
+      )}
       <Diagnostics />
       <p className="tiny muted" style={{ textAlign: 'center' }}>Version {__BUILD__} UTC</p>
     </div>

@@ -5,6 +5,7 @@ import { applyReply, buildCoachPack, extractReply, previewChanges, projectInstru
 import { STUDIES, STUDY_BY_ID, pubmedUrl, researchMarkdown } from '../data/research';
 import { getPhoto } from '../lib/photos';
 import { fmtDate } from '../lib/coach';
+import { copyText, saveFile, shareFiles } from '../lib/native';
 
 const ICON = { good: '✓', info: 'i', warn: '!' };
 
@@ -20,16 +21,8 @@ export function InsightCard({ i }: { i: Insight }) {
   );
 }
 
-function download(name: string, text: string) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-  a.download = name;
-  a.click();
-}
-
-async function copy(text: string) {
-  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
-}
+const download = (name: string, text: string) => saveFile(name, new Blob([text], { type: 'text/plain' }));
+const copy = copyText;
 
 export function Coach({ onCheckIn }: { onCheckIn: () => void }) {
   const state = useStore((s) => s);
@@ -61,8 +54,7 @@ export function Coach({ onCheckIn }: { onCheckIn: () => void }) {
     const packFile = new File([text], `coach-pack-${new Date().toISOString().slice(0, 10)}.txt`, { type: 'text/plain' });
     const files = [packFile, ...photoFiles];
     try {
-      if (navigator.canShare?.({ files })) {
-        await navigator.share({ files, title: 'Coach pack', text: 'Here is my latest coach pack. Please review it as described in the project instructions.' });
+      if (await shareFiles(files, 'Here is my latest coach pack. Please review it as described in the project instructions.')) {
         setStatus('Shared. Now paste Claude’s reply below.');
         return;
       }
