@@ -150,8 +150,8 @@ export function Today({ onLogRun, onResume, onCheckIn, go }: { onLogRun: () => v
             return (
               <div key={p.day} className={`day ${kind} ${done ? 'done' : ''} ${p.day === today ? 'today' : ''}`}>
                 <span className="tiny muted">{DAY_SHORT[p.day]}</span>
-                <span className="dot">{done ? <Icon name="check" size={16} /> : p.kind === 'lift' ? <Icon name="dumbbell" size={15} /> : p.kind === 'run' ? <Icon name="route" size={15} /> : null}</span>
-                <span className="tiny muted">{p.kind === 'lift' ? p.label.replace('Workout ', '') : p.kind === 'run' ? 'Run' : ''}</span>
+                <span className="dot" title={!done && p.day < today && p.kind !== 'rest' ? 'Missed' : undefined}>{done ? <Icon name="check" size={16} /> : p.kind === 'lift' ? <Icon name="dumbbell" size={15} /> : p.kind === 'run' ? <Icon name="route" size={15} /> : null}</span>
+                <span className="tiny muted">{d.lift && d.run ? 'Both' : d.lift ? 'Lift' : d.run ? 'Run' : p.kind === 'lift' ? p.label.replace('Workout ', '') : p.kind === 'run' ? 'Run' : ''}</span>
               </div>
             );
           })}

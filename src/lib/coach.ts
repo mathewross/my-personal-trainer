@@ -103,8 +103,7 @@ export function weeklyPlan(state: AppState): PlanSlot[] {
   const avail = state.availability.days.map((d, i) => (d ? i : -1)).filter((i) => i >= 0);
   const n = avail.length;
   const lifts = n === 0 ? 0 : n <= 2 ? n : n >= 5 ? 3 : 2;
-  const liftDays = new Set<number>();
-  for (let k = 0; k < lifts; k++) liftDays.add(avail[Math.floor((k * n) / lifts)]);
+  const liftDays = new Set<number>(pickLiftDays(avail, lifts));
 
   const templates = state.templates;
   let t = state.nextTemplate;
@@ -124,6 +123,32 @@ export function weeklyPlan(state: AppState): PlanSlot[] {
     }
     return { day, kind: 'rest', label: 'Rest' };
   });
+}
+
+/**
+ * Choose lift days that are as far apart as possible across the week (including the wrap from
+ * Sunday to Monday), so runs fall between lifts rather than lifts landing back to back.
+ * Ties go to the most even spacing, then the earliest days.
+ */
+export function pickLiftDays(avail: number[], lifts: number): number[] {
+  if (lifts <= 0) return [];
+  if (lifts >= avail.length) return [...avail];
+  let best: number[] = [];
+  let bestKey: number[] = [];
+  const combos = (start: number, chosen: number[]) => {
+    if (chosen.length === lifts) {
+      const gaps = chosen.map((d, i) => (i + 1 < chosen.length ? chosen[i + 1] - d : chosen[0] + 7 - d));
+      const key = [-Math.min(...gaps), gaps.reduce((a, g) => a + g * g, 0), ...chosen];
+      const i = key.findIndex((v, j) => v !== bestKey[j]);
+      if (!best.length || (i >= 0 && key[i] < bestKey[i])) {
+        best = chosen; bestKey = key;
+      }
+      return;
+    }
+    for (let i = start; i < avail.length; i++) combos(i + 1, [...chosen, avail[i]]);
+  };
+  combos(0, []);
+  return best;
 }
 
 export const todayIndex = () => (new Date().getDay() + 6) % 7;
