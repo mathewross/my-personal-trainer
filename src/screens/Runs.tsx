@@ -124,7 +124,7 @@ export function Runs({ startOpen }: { startOpen: boolean }) {
                 <span className="small muted">{m.count} runs · {m.km.toFixed(1)} km</span>
               </div>
             )}
-            <div className="card run">
+            <div className="card run-card">
               <div className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
                 <span className="avatar run"><Icon name="route" size={18} /></span>
                 <div>

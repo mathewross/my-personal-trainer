@@ -260,7 +260,6 @@ export function WeighInCard() {
   const weeks = weeklyAverages(allWeights(state));
   const thisWeek = weeks[weeks.length - 1];
   const isThisWeek = thisWeek && Date.now() - thisWeek.start.getTime() < 7 * 86400000;
-  const last = allWeights(state).slice(-1)[0];
   const [editing, setEditing] = useState(false);
   const [val, setVal] = useState('');
   const save = () => {
@@ -283,7 +282,7 @@ export function WeighInCard() {
           <button className="ghost small-btn" onClick={() => { setVal(String(today.kg)); setEditing(true); }}>Edit</button>
         ) : (
           <div className="row tight">
-            <input style={{ width: 84, textAlign: 'center', fontWeight: 700 }} type="text" inputMode="decimal" placeholder={last ? String(last.kg) : 'kg'} value={val}
+            <input style={{ width: 84, textAlign: 'center', fontWeight: 700 }} type="text" inputMode="decimal" placeholder="kg" value={val}
               onChange={(e) => setVal(e.target.value.replace(/[^0-9.,]/g, ''))} onKeyDown={(e) => e.key === 'Enter' && save()} />
             <button className="primary small-btn" style={{ padding: '11px 14px' }} disabled={!val} onClick={save}>Save</button>
           </div>

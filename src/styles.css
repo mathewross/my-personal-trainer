@@ -296,7 +296,7 @@ path.mm, ellipse.mm { stroke: var(--card); stroke-width: .8; transition: fill .2
 .muscle-chips span.primary-m { background: var(--accent-soft); color: var(--accent); }
 
 /* ---------- Runs ---------- */
-.run { display: flex; justify-content: space-between; align-items: flex-start; }
+.run-card { display: flex; justify-content: space-between; align-items: flex-start; }
 .records { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .record { background: var(--card-2); border-radius: 14px; padding: 10px 12px; }
 .record b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
