@@ -20,6 +20,14 @@ export const STUDIES: Study[] = [
     appRule: 'Counts hard sets per muscle per week and flags muscles under ~10 sets when the goal is growth.',
   },
   {
+    id: 'bazvalle2022volume',
+    topic: 'volume',
+    title: 'A systematic review of the effects of different resistance training volumes on muscle hypertrophy',
+    citation: 'Baz-Valle E, Balsalobre-Fernández C, Alix-Fages C, Santos-Concejero J. J Hum Kinet. 2022;81:199-210.',
+    takeaway: 'About 12–20 weekly sets per muscle looks like the most reliable range for growth in trained people; beyond ~20 the extra benefit is unclear.',
+    appRule: 'The muscle map colours 10–20 weekly sets as the growth zone and flags more than 20 as very high.',
+  },
+  {
     id: 'schoenfeld2016frequency',
     topic: 'frequency',
     title: 'Effects of resistance training frequency on measures of muscle hypertrophy: a systematic review and meta-analysis',

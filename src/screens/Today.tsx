@@ -1,5 +1,11 @@
 import { getState, setState, uid, useStore } from '../store';
-import { DAY_SHORT, fmtDate, formatPace, prepareEntry, todayIndex, weeklyPlan } from '../lib/coach';
+import { DAY_SHORT, fmtDate, formatDuration, formatPace, prepareEntry, todayIndex, weeklyPlan } from '../lib/coach';
+import { MUSCLE_BY_ID, primaryMuscles, type MuscleId } from '../data/muscles';
+import { allPrs, dayKey, estimateMinutes, weekStreak } from '../lib/stats';
+import { EXERCISE_BY_ID } from '../data/exercises';
+import { Icon } from '../components/Icon';
+import { Ring } from '../components/charts';
+import { openExercise } from './ExerciseDetail';
 import type { Session } from '../types';
 import type { Tab } from '../App';
 import { analyze } from '../lib/insights';
@@ -23,6 +29,12 @@ export function startSession(templateIndex: number) {
   window.dispatchEvent(new Event('mpt:open-workout'));
 }
 
+export function templateMuscles(items: { exerciseId: string }[]) {
+  const seen = new Set<MuscleId>();
+  for (const it of items) for (const m of primaryMuscles(it.exerciseId)) seen.add(m);
+  return [...seen];
+}
+
 export function Today({ onLogRun, onResume, onCheckIn, go }: { onLogRun: () => void; onResume: () => void; onCheckIn: () => void; go: (t: Tab) => void }) {
   const state = useStore((s) => s);
   const plan = weeklyPlan(state);
@@ -35,25 +47,36 @@ export function Today({ onLogRun, onResume, onCheckIn, go }: { onLogRun: () => v
   weekStart.setHours(0, 0, 0, 0);
   weekStart.setDate(weekStart.getDate() - today);
   const thisWeek = (iso: string) => new Date(iso) >= weekStart;
-  const liftsDone = state.sessions.filter((s) => s.finished && thisWeek(s.date)).length;
+  const finished = state.sessions.filter((s) => s.finished);
+  const liftsDone = finished.filter((s) => thisWeek(s.date)).length;
   const runsThisWeek = state.runs.filter((r) => thisWeek(r.date));
   const kmThisWeek = runsThisWeek.reduce((a, r) => a + r.distanceKm, 0);
   const liftsPlanned = plan.filter((p) => p.kind === 'lift').length;
   const runsPlanned = plan.filter((p) => p.kind === 'run').length;
+  const streak = weekStreak(state);
+
+  const doneOn = (day: number) => {
+    const d = new Date(weekStart);
+    d.setDate(d.getDate() + day);
+    const k = dayKey(d);
+    return { lift: finished.some((s) => dayKey(s.date) === k), run: state.runs.some((r) => dayKey(r.date) === k) };
+  };
 
   const lastRun = state.runs[state.runs.length - 1];
   const canInstall = useCanInstall();
   const top = analyze(state).filter((i) => i.level !== 'good').slice(0, 2);
   const greeting = state.profile.name ? `Hi ${state.profile.name}` : 'Hi there';
+  const recentPrs = allPrs(state.sessions).filter((p) => Date.now() - new Date(p.date).getTime() < 14 * 86400000).slice(0, 3);
+  const nextMuscles = next ? templateMuscles(next.items) : [];
 
   return (
     <div className="screen">
       <header className="hero row between">
         <div>
-          <p className="muted">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+          <p className="eyebrow">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
           <h1>{greeting}</h1>
         </div>
-        <button className="ghost icon-btn" aria-label="Settings" onClick={() => go('me')}>⚙</button>
+        <button className="ghost icon-btn" aria-label="Settings" onClick={() => go('me')}><Icon name="settings" size={22} /></button>
       </header>
 
       {canInstall && (
@@ -85,34 +108,60 @@ export function Today({ onLogRun, onResume, onCheckIn, go }: { onLogRun: () => v
       )}
 
       {active ? (
-        <div className="card accent">
-          <h2>Workout in progress</h2>
-          <p className="muted">{active.templateName} · started {fmtDate(active.date)}</p>
-          <button className="primary big" onClick={onResume}>
-            Resume
-          </button>
+        <div className="card hero-card">
+          <p className="eyebrow">Workout in progress</p>
+          <h2>{active.templateName}</h2>
+          <p className="muted small">{active.entries.reduce((a, e) => a + e.sets.filter((x) => x.done).length, 0)} of {active.entries.reduce((a, e) => a + e.sets.length, 0)} sets done · started {new Date(active.date).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</p>
+          <button className="primary big" onClick={onResume}>Resume workout</button>
         </div>
       ) : (
-        <div className="card accent">
+        <div className="card hero-card">
           <p className="eyebrow">Today · {slot.kind === 'rest' ? 'Rest day' : slot.kind === 'run' ? 'Run day' : 'Lift day'}</p>
           {slot.kind === 'run' ? (
             <>
               <h2>Run day</h2>
-              <p className="muted">Keep most runs easy — you should be able to talk in full sentences.</p>
-              <button className="primary big" onClick={onLogRun}>Log a run</button>
+              <p className="muted small">Keep most runs easy: you should be able to talk in full sentences.{state.coach.weeklyKm ? ` Target this week: ${state.coach.weeklyKm} km.` : ''}</p>
+              <button className="primary big" onClick={onLogRun}><Icon name="plus" />Log a run</button>
               <button className="ghost" onClick={() => startSession(state.nextTemplate)}>Lift instead: {next?.name}</button>
             </>
           ) : (
             <>
               <h2>{next?.name}</h2>
-              <p className="muted">{next?.focus} · {next?.items.length} exercises</p>
+              <p className="muted small">{next?.items.length} exercises · ~{next ? estimateMinutes(next.items) : 0} min{next?.focus ? ` · ${next.focus}` : ''}</p>
+              {nextMuscles.length > 0 && <div className="muscle-chips">{nextMuscles.map((m) => <span key={m} className="primary-m">{MUSCLE_BY_ID[m].label}</span>)}</div>}
               {slot.kind === 'rest' && <p className="muted small">Not a planned day, but if you've got time, go for it. Missed a session? Just carry on with the next one.</p>}
-              <button className="primary big" onClick={() => startSession(state.nextTemplate)}>Start workout</button>
+              <button className="primary big" onClick={() => startSession(state.nextTemplate)}><Icon name="dumbbell" />Start workout</button>
               <button className="ghost" onClick={onLogRun}>Log a run instead</button>
             </>
           )}
         </div>
       )}
+
+      <div className="card">
+        <div className="card-head">
+          <h3>This week</h3>
+          {streak > 0 && <span className="pill gold"><Icon name="flame" size={13} />{streak} week streak</span>}
+        </div>
+        <div className="week">
+          {plan.map((p) => {
+            const d = doneOn(p.day);
+            const done = d.lift || d.run;
+            const kind = d.lift ? 'lift' : d.run ? 'run' : p.kind;
+            return (
+              <div key={p.day} className={`day ${kind} ${done ? 'done' : ''} ${p.day === today ? 'today' : ''}`}>
+                <span className="tiny muted">{DAY_SHORT[p.day]}</span>
+                <span className="dot">{done ? <Icon name="check" size={16} /> : p.kind === 'lift' ? <Icon name="dumbbell" size={15} /> : p.kind === 'run' ? <Icon name="route" size={15} /> : null}</span>
+                <span className="tiny muted">{p.kind === 'lift' ? p.label.replace('Workout ', '') : p.kind === 'run' ? 'Run' : ''}</span>
+              </div>
+            );
+          })}
+        </div>
+        <div className="row between" style={{ marginTop: 8 }}>
+          <div className="row tight"><Ring value={liftsDone} max={liftsPlanned}>{liftsDone}/{liftsPlanned}</Ring><span className="small muted">lifts</span></div>
+          <div className="row tight"><Ring value={runsThisWeek.length} max={runsPlanned} color="var(--run)">{runsThisWeek.length}/{runsPlanned}</Ring><span className="small muted">runs</span></div>
+          <div className="right"><b className="num" style={{ fontSize: 22 }}>{kmThisWeek.toFixed(1)}</b><span className="small muted"> km</span>{state.coach.weeklyKm ? <p className="tiny muted" style={{ margin: 0 }}>of {state.coach.weeklyKm} km target</p> : null}</div>
+        </div>
+      </div>
 
       {state.coach.focus?.length ? (
         <div className="card">
@@ -124,31 +173,27 @@ export function Today({ onLogRun, onResume, onCheckIn, go }: { onLogRun: () => v
       {top.map((i) => <InsightCard key={i.id} i={i} />)}
       {top.length > 0 && <button className="link small" onClick={() => go('coach')}>See full review →</button>}
 
-      <div className="stats">
-        <div className="stat"><span className="num">{liftsDone}<small>/{liftsPlanned}</small></span><span className="muted small">lifts this week</span></div>
-        <div className="stat"><span className="num">{runsThisWeek.length}<small>/{runsPlanned}</small></span><span className="muted small">runs this week</span></div>
-        <div className="stat"><span className="num">{kmThisWeek.toFixed(1)}</span><span className="muted small">km this week</span></div>
-      </div>
-
-      <div className="card">
-        <h3>This week</h3>
-        <div className="week">
-          {plan.map((p) => (
-            <div key={p.day} className={`day ${p.kind} ${p.day === today ? 'today' : ''}`}>
-              <span className="small">{DAY_SHORT[p.day]}</span>
-              <span className="dot" />
-              <span className="tiny">{p.kind === 'lift' ? p.label.replace('Workout ', '') : p.kind === 'run' ? 'Run' : ''}</span>
-            </div>
-          ))}
+      {recentPrs.length > 0 && (
+        <div className="card">
+          <div className="card-head"><h3>Recent records</h3><button className="link small" onClick={() => go('progress')}>All progress →</button></div>
+          <div className="list">
+            {recentPrs.map((p, i) => (
+              <button key={i} className="list-row" onClick={() => openExercise(p.exerciseId)}>
+                <span className="avatar gold"><Icon name="trophy" size={18} /></span>
+                <div className="grow"><p><b>{EXERCISE_BY_ID[p.exerciseId]?.name}</b></p><p className="tiny muted">{fmtDate(p.date)} · {p.point.topWeight} kg × {p.point.topReps}</p></div>
+                <span className="chev"><Icon name="chevron" size={18} /></span>
+              </button>
+            ))}
+          </div>
         </div>
-        <p className="muted small">Change your available days in <b>Me</b>.</p>
-      </div>
+      )}
 
       {lastRun && (
-        <div className="card">
-          <h3>Last run</h3>
-          <p>{fmtDate(lastRun.date)} · {lastRun.distanceKm} km · {formatPace(lastRun.distanceKm, lastRun.durationSec)}</p>
-        </div>
+        <button className="card list-row" style={{ borderTop: '1px solid var(--line)' }} onClick={() => go('runs')}>
+          <span className="avatar run"><Icon name="route" size={18} /></span>
+          <div className="grow"><p className="tiny muted">Last run · {fmtDate(lastRun.date)}</p><p><b>{lastRun.distanceKm} km</b> <span className="muted small">· {formatDuration(lastRun.durationSec)} · {formatPace(lastRun.distanceKm, lastRun.durationSec)}</span></p></div>
+          <span className="chev"><Icon name="chevron" size={18} /></span>
+        </button>
       )}
     </div>
   );

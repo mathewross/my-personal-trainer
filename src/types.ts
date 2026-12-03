@@ -1,4 +1,5 @@
 import type { EquipmentId } from './data/exercises';
+import type { MuscleId } from './data/muscles';
 
 export interface TemplateItem {
   exerciseId: string;
@@ -40,6 +41,8 @@ export interface Session {
   entries: LoggedExercise[];
   notes?: string;
   finished: boolean;
+  /** ISO time the workout was finished. */
+  endedAt?: string;
 }
 
 export type RunType = 'easy' | 'long' | 'tempo' | 'intervals' | 'race';
@@ -121,4 +124,7 @@ export interface AppState {
   programStart?: string;
   onboarded?: boolean;
   activeSessionId?: string;
+  /** Up to 3 muscles to prioritise (raises their weekly set target). */
+  focusMuscles?: MuscleId[];
+  theme?: 'dark' | 'light' | 'auto';
 }

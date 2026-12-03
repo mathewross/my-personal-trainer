@@ -1,6 +1,8 @@
 import type { AppState, Run, Session } from '../types';
-import { EXERCISE_BY_ID, type Pattern } from '../data/exercises';
-import { e1rm, weeklyPlan } from './coach';
+import { EXERCISE_BY_ID } from '../data/exercises';
+import { MUSCLES, MUSCLE_BY_ID, ZONES } from '../data/muscles';
+import { muscleTarget, score, weeklyMuscleSets } from './stats';
+import { weeklyPlan } from './coach';
 
 export type Level = 'good' | 'info' | 'warn';
 export type Area = 'lifting' | 'running' | 'body' | 'recovery' | 'consistency';
@@ -18,23 +20,6 @@ const DAY = 86400000;
 const list = (xs: string[], n = 3) => (xs.length > n ? `${xs.slice(0, n).join(', ')} +${xs.length - n} more` : xs.join(', '));
 const daysAgo = (iso: string, now: number) => (now - new Date(iso).getTime()) / DAY;
 
-const MUSCLES = ['chest', 'back', 'side delts', 'biceps', 'triceps', 'quads', 'hamstrings', 'glutes'] as const;
-type Muscle = (typeof MUSCLES)[number];
-
-/** Fractional set credit per muscle for each movement pattern. */
-const PATTERN_MUSCLES: Record<Pattern, Partial<Record<Muscle, number>>> = {
-  horizontal_press: { chest: 1, triceps: 0.5 },
-  incline_press: { chest: 1, triceps: 0.5 },
-  vertical_pull: { back: 1, biceps: 0.5 },
-  row: { back: 1, biceps: 0.5 },
-  lateral_raise: { 'side delts': 1 },
-  biceps: { biceps: 1 },
-  triceps: { triceps: 1 },
-  squat: { quads: 1, glutes: 0.5 },
-  hinge: { hamstrings: 1, glutes: 1 },
-  hamstring_curl: { hamstrings: 1 },
-};
-
 export type GoalKind = 'gain' | 'lose' | 'maintain';
 export function goalKind(goals: string): GoalKind {
   const g = goals.toLowerCase();
@@ -43,19 +28,10 @@ export function goalKind(goals: string): GoalKind {
   return 'maintain';
 }
 
+/** Average weekly sets per muscle (4 weeks), as labelled rows; minor muscles only when trained. */
 export function weeklySetsPerMuscle(sessions: Session[], now: number, weeks = 4) {
-  const recent = sessions.filter((s) => s.finished && daysAgo(s.date, now) <= weeks * 7);
-  const first = sessions.find((s) => s.finished);
-  const span = first ? Math.min(weeks, Math.max(1, Math.ceil(daysAgo(first.date, now) / 7))) : weeks;
-  const totals: Record<Muscle, number> = Object.fromEntries(MUSCLES.map((m) => [m, 0])) as Record<Muscle, number>;
-  for (const s of recent)
-    for (const e of s.entries) {
-      const ex = EXERCISE_BY_ID[e.exerciseId];
-      if (!ex) continue;
-      const n = e.sets.filter((x) => x.done).length;
-      for (const [m, w] of Object.entries(PATTERN_MUSCLES[ex.pattern])) totals[m as Muscle] += n * (w ?? 0);
-    }
-  return MUSCLES.map((m) => ({ muscle: m, sets: Math.round((totals[m] / span) * 10) / 10 }));
+  const sets = weeklyMuscleSets(sessions, now, weeks);
+  return MUSCLES.filter((m) => m.major || sets[m.id] > 0).map((m) => ({ id: m.id, muscle: m.label.toLowerCase(), sets: sets[m.id] }));
 }
 
 const isHardRun = (r: Run) => r.type === 'tempo' || r.type === 'intervals' || r.type === 'race' || (r.effort ?? 0) >= 7;
@@ -101,7 +77,7 @@ export function analyze(state: AppState, now = Date.now()): Insight[] {
       if (!done.length) continue;
       (byEx[e.exerciseId] ??= []).push({
         date: s.date,
-        best: Math.max(...done.map((x) => e1rm(x.weight, x.reps))),
+        best: Math.max(...done.map((x) => score(x.weight, x.reps))),
         belowMin: done.filter((x) => x.reps < e.repMin).length >= Math.ceil(done.length / 2),
       });
     }
@@ -126,14 +102,19 @@ export function analyze(state: AppState, now = Date.now()): Insight[] {
   // ---------- Lifting: weekly volume ----------
   if (sessions.length >= 2) {
     const vol = weeklySetsPerMuscle(sessions, now);
-    const low = vol.filter((v) => v.sets < 10);
-    const high = vol.filter((v) => v.sets > 20);
+    const focus = state.focusMuscles ?? [];
+    const watched = vol.filter((v) => MUSCLE_BY_ID[v.id].major || focus.includes(v.id));
+    const low = watched.filter((v) => v.sets < muscleTarget(state, v.id));
+    const lowFocus = low.filter((v) => focus.includes(v.id));
+    const high = vol.filter((v) => v.sets > ZONES.high);
     const table = vol.map((v) => `${v.muscle} ${v.sets}`).join(' · ');
-    if (goal === 'gain' && low.length)
-      out.push({ id: 'volume-low', level: 'info', area: 'lifting', title: low.length === vol.length ? 'All muscles under 10 weekly sets' : `Under 10 weekly sets: ${list(low.map((l) => l.muscle))}`, detail: `Average hard sets per week (last 4 weeks): ${table}. Growth keeps improving up to ~10+ sets per muscle per week. With limited time, prioritise the muscles you care most about (e.g. add a set to arms or delts) rather than trying to raise everything.`, refs: ['schoenfeld2017volume', 'schoenfeld2016frequency'] });
+    if (lowFocus.length)
+      out.push({ id: 'volume-focus', level: 'warn', area: 'lifting', title: `Focus muscles under target: ${list(lowFocus.map((l) => `${l.muscle} ${l.sets}/${muscleTarget(state, l.id)}`))}`, detail: `You've chosen to prioritise these, so the target is ${muscleTarget(state, lowFocus[0].id)} hard sets a week. Add 1–2 sets to an exercise that trains them, or add one more exercise for them at the end of a session.`, refs: ['schoenfeld2017volume', 'bazvalle2022volume'] });
+    if (goal === 'gain' && low.length > lowFocus.length)
+      out.push({ id: 'volume-low', level: 'info', area: 'lifting', title: low.length === watched.length ? 'All major muscles under 10 weekly sets' : `Under 10 weekly sets: ${list(low.filter((l) => !focus.includes(l.id)).map((l) => l.muscle))}`, detail: `Average hard sets per week (last 4 weeks): ${table}. Growth keeps improving up to ~10–20 sets per muscle per week. With limited time, pick up to 3 focus muscles in Me and prioritise those rather than trying to raise everything.`, refs: ['schoenfeld2017volume', 'bazvalle2022volume', 'schoenfeld2016frequency'] });
     else if (high.length)
-      out.push({ id: 'volume-high', level: 'info', area: 'lifting', title: `High volume: ${high.map((l) => l.muscle).join(', ')}`, detail: `${table}. Over ~20 sets/week is fine if you're recovering, but watch for stalls and nagging joints.`, refs: ['schoenfeld2017volume'] });
-    else out.push({ id: 'volume-ok', level: 'good', area: 'lifting', title: 'Weekly volume is in a productive range', detail: table, refs: ['schoenfeld2017volume'] });
+      out.push({ id: 'volume-high', level: 'info', area: 'lifting', title: `High volume: ${high.map((l) => l.muscle).join(', ')}`, detail: `${table}. Over ~20 sets/week is fine if you're recovering, but watch for stalls and nagging joints.`, refs: ['bazvalle2022volume'] });
+    else if (!low.length) out.push({ id: 'volume-ok', level: 'good', area: 'lifting', title: 'Weekly volume is in a productive range', detail: table, refs: ['schoenfeld2017volume'] });
   }
 
   // ---------- Running ----------

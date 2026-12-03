@@ -3,6 +3,9 @@ import { setState, uid, useStore } from '../store';
 import { fmtDate, formatDuration, formatPace } from '../lib/coach';
 import { dedupe, importFiles, type ImportResult } from '../lib/importers';
 import type { Run, RunType } from '../types';
+import { monthlyTotals, pace, runRecords, startOfWeek, weeklySeries } from '../lib/stats';
+import { BarChart, TrendChart } from '../components/charts';
+import { Icon } from '../components/Icon';
 
 const TYPES: { id: RunType; label: string }[] = [
   { id: 'easy', label: 'Easy' },
@@ -12,25 +15,29 @@ const TYPES: { id: RunType; label: string }[] = [
   { id: 'race', label: 'Race' },
 ];
 
+const paceFmt = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
+
 export function Runs({ startOpen }: { startOpen: boolean }) {
   const runs = useStore((s) => s.runs);
+  const target = useStore((s) => s.coach.weeklyKm);
   const [open, setOpen] = useState(startOpen);
   const [importing, setImporting] = useState(false);
   const [shown, setShown] = useState(30);
+  const [range, setRange] = useState<12 | 26 | 52>(12);
 
-  // Last 8 weeks of distance, Monday-based weeks.
-  const weeks = Array.from({ length: 8 }, (_, i) => {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    start.setDate(start.getDate() - ((start.getDay() + 6) % 7) - 7 * (7 - i));
-    const end = new Date(start);
-    end.setDate(end.getDate() + 7);
-    const km = runs
-      .filter((r) => new Date(r.date) >= start && new Date(r.date) < end)
-      .reduce((a, r) => a + r.distanceKm, 0);
-    return { start, km };
-  });
-  const maxKm = Math.max(10, ...weeks.map((w) => w.km));
+  const weeks = weeklySeries(runs, (r) => r.date, (r) => r.distanceKm, range);
+  const thisWeek = startOfWeek().getTime();
+  const monthStart = new Date(Date.now() - 30 * 86400000);
+  const month = runs.filter((r) => new Date(r.date) >= monthStart);
+  const monthKm = month.reduce((a, r) => a + r.distanceKm, 0);
+  const yearStart = new Date(new Date().getFullYear(), 0, 1);
+  const yearKm = runs.filter((r) => new Date(r.date) >= yearStart).reduce((a, r) => a + r.distanceKm, 0);
+  const cutoff = Date.now() - range * 7 * 86400000;
+  const easy = runs.filter((r) => (r.type === 'easy' || r.type === 'long') && r.distanceKm >= 2 && new Date(r.date).getTime() >= cutoff);
+  const hrRuns = runs.filter((r) => r.avgHr && new Date(r.date).getTime() >= cutoff);
+  const rec = runRecords(runs);
+  const months = monthlyTotals(runs);
+  const list = [...runs].reverse().slice(0, shown);
 
   return (
     <div className="screen">
@@ -39,38 +46,113 @@ export function Runs({ startOpen }: { startOpen: boolean }) {
       </header>
 
       <div className="row">
-        <button className="primary big" onClick={() => setOpen(true)}>+ Log a run</button>
-        <button className="ghost big-ghost" onClick={() => setImporting(true)}>⇪ Import</button>
+        <button className="primary big" onClick={() => setOpen(true)}><Icon name="plus" />Log a run</button>
+        <button className="ghost big-ghost" onClick={() => setImporting(true)}><Icon name="upload" size={18} />Import</button>
       </div>
 
-      <div className="card">
-        <h3>Weekly distance</h3>
-        <div className="bars">
-          {weeks.map((w, i) => (
-            <div key={i} className="bar-col">
-              <span className="tiny">{w.km ? w.km.toFixed(0) : ''}</span>
-              <div className="bar" style={{ height: `${(w.km / maxKm) * 100}%` }} />
-              <span className="tiny muted">{w.start.getDate()}/{w.start.getMonth() + 1}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {[...runs].reverse().slice(0, shown).map((r) => (
-        <div key={r.id} className="card run">
-          <div>
-            <h3>{r.distanceKm} km <span className={`tag ${r.type}`}>{r.type}</span>{r.source !== 'manual' && <span className="tiny muted"> · {r.source}</span>}</h3>
-            <p className="muted small">{fmtDate(r.date)} · {formatDuration(r.durationSec)} · {formatPace(r.distanceKm, r.durationSec)}{r.avgHr ? ` · ♥ ${r.avgHr}` : ''}{r.effort ? ` · RPE ${r.effort}` : ''}</p>
-            {r.notes && <p className="small">{r.notes}</p>}
+      {runs.length === 0 ? (
+        <div className="card empty"><Icon name="route" size={32} /><p className="muted">No runs yet. Log one, or import your history from Strava or Garmin.</p></div>
+      ) : (
+        <>
+          <div className="stats">
+            <div className="stat"><span className="lbl">Last 30 days</span><span className="num">{monthKm.toFixed(1)}<small> km</small></span><span className="tiny muted">{month.length} run{month.length === 1 ? '' : 's'}</span></div>
+            <div className="stat"><span className="lbl">This year</span><span className="num">{Math.round(yearKm)}<small> km</small></span></div>
+            <div className="stat"><span className="lbl">Easy pace</span><span className="num">{easy.length ? paceFmt(easy.reduce((a, r) => a + r.durationSec, 0) / easy.reduce((a, r) => a + r.distanceKm, 0)) : '–'}<small>/km</small></span></div>
           </div>
-          <button className="ghost small-btn" onClick={() => confirm('Delete this run?') && setState((s) => ({ ...s, runs: s.runs.filter((x) => x.id !== r.id) }))}>✕</button>
-        </div>
-      ))}
+
+          <div className="segment small">
+            {([12, 26, 52] as const).map((n) => <button key={n} className={range === n ? 'on' : ''} onClick={() => setRange(n)}>{n === 12 ? '3 months' : n === 26 ? '6 months' : '1 year'}</button>)}
+          </div>
+
+          <div className="card">
+            <div className="card-head"><h3>Weekly distance</h3><span className="tiny muted">km per week</span></div>
+            <BarChart
+              ariaLabel="Weekly running distance"
+              color="var(--run)"
+              bars={weeks.map((w) => ({ label: `${w.start.getDate()}/${w.start.getMonth() + 1}`, value: Math.round(w.value * 10) / 10, current: w.start.getTime() === thisWeek, tip: `Week of ${fmtDate(w.start.toISOString())} · ${w.count} run${w.count === 1 ? '' : 's'}` }))}
+              format={(v) => String(Math.round(v * 10) / 10)}
+              target={target}
+              targetLabel={target ? `target ${target}` : undefined}
+            />
+          </div>
+
+          <div className="card">
+            <div className="card-head"><h3>Easy-run pace</h3><span className="tiny muted">min/km · up = faster</span></div>
+            {easy.length >= 2 ? (
+              <TrendChart
+                ariaLabel="Easy run pace trend"
+                color="var(--run)"
+                invert
+                points={easy.map((r) => ({ t: new Date(r.date).getTime(), v: pace(r), note: `${r.distanceKm} km${r.avgHr ? ` · ♥ ${r.avgHr}` : ''}` }))}
+                format={(v) => `${paceFmt(v)} /km`}
+                axisFormat={paceFmt}
+              />
+            ) : <p className="muted small">Log a few easy or long runs to see your pace trend. Getting faster at the same easy effort means your aerobic fitness is improving.</p>}
+          </div>
+
+          {hrRuns.length >= 3 && (
+            <div className="card">
+              <div className="card-head"><h3>Average heart rate</h3><span className="tiny muted">bpm per run</span></div>
+              <TrendChart ariaLabel="Average heart rate per run" color="var(--run)" points={hrRuns.map((r) => ({ t: new Date(r.date).getTime(), v: r.avgHr!, note: `${r.distanceKm} km · ${formatPace(r.distanceKm, r.durationSec)}` }))} format={(v) => `${Math.round(v)} bpm`} axisFormat={(v) => String(Math.round(v))} />
+              <p className="tiny muted">Lower heart rate at a similar pace over time is another sign of improving fitness.</p>
+            </div>
+          )}
+
+          <div className="card">
+            <h3>Records</h3>
+            <div className="records" style={{ marginTop: 8 }}>
+              <Record label="Longest run" run={rec.longest} value={rec.longest && `${rec.longest.distanceKm} km`} />
+              <Record label="Fastest 5 km+" run={rec.fastest5} value={rec.fastest5 && `${paceFmt(pace(rec.fastest5))}/km`} />
+              <Record label="Fastest 10 km+" run={rec.fastest10} value={rec.fastest10 && `${paceFmt(pace(rec.fastest10))}/km`} />
+              <Record label="Total logged" value={`${Math.round(runs.reduce((a, r) => a + r.distanceKm, 0))} km`} sub={`${runs.length} runs`} />
+            </div>
+          </div>
+        </>
+      )}
+
+      {list.map((r, i) => {
+        const d = new Date(r.date);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        const prev = list[i - 1];
+        const newMonth = !prev || key !== `${new Date(prev.date).getFullYear()}-${String(new Date(prev.date).getMonth() + 1).padStart(2, '0')}`;
+        const m = months[key];
+        return (
+          <div key={r.id} style={{ display: 'contents' }}>
+            {newMonth && (
+              <div className="month-head">
+                <h3>{d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h3>
+                <span className="small muted">{m.count} runs · {m.km.toFixed(1)} km</span>
+              </div>
+            )}
+            <div className="card run">
+              <div className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+                <span className="avatar run"><Icon name="route" size={18} /></span>
+                <div>
+                  <h3>{r.distanceKm} km <span className={`tag ${r.type}`}>{r.type}</span>{r.source !== 'manual' && <span className="tiny muted"> · {r.source}</span>}</h3>
+                  <p className="muted small">{fmtDate(r.date)} · {formatDuration(r.durationSec)} · {formatPace(r.distanceKm, r.durationSec)}{r.avgHr ? ` · ♥ ${r.avgHr}` : ''}{r.effort ? ` · RPE ${r.effort}` : ''}</p>
+                  {r.notes && <p className="small">{r.notes}</p>}
+                </div>
+              </div>
+              <button className="ghost icon-btn" aria-label="Delete run" onClick={() => confirm('Delete this run?') && setState((s) => ({ ...s, runs: s.runs.filter((x) => x.id !== r.id) }))}><Icon name="trash" size={16} /></button>
+            </div>
+          </div>
+        );
+      })}
 
       {runs.length > shown && <button className="ghost" onClick={() => setShown(shown + 50)}>Show more ({runs.length - shown} older)</button>}
 
       {open && <RunForm onClose={() => setOpen(false)} />}
       {importing && <ImportSheet onClose={() => setImporting(false)} />}
+    </div>
+  );
+}
+
+function Record({ label, value, run, sub }: { label: string; value?: string; run?: Run; sub?: string }) {
+  return (
+    <div className="record">
+      <span className="tiny muted">{label}</span>
+      <b>{value ?? '–'}</b>
+      <span className="tiny muted">{sub ?? (run ? `${fmtDate(run.date)}${run.distanceKm ? ` · ${run.distanceKm} km` : ''}` : '')}</span>
     </div>
   );
 }

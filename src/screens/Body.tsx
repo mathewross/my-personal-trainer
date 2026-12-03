@@ -3,6 +3,8 @@ import { setState, uid, useStore } from '../store';
 import { compress, deletePhoto, getPhoto, putPhoto } from '../lib/photos';
 import { fmtDate } from '../lib/coach';
 import type { CheckIn } from '../types';
+import { Spark, TrendChart } from '../components/charts';
+import { weightTrend } from '../lib/insights';
 
 type Pose = 'front' | 'side' | 'back';
 const POSES: Pose[] = ['front', 'side', 'back'];
@@ -20,11 +22,15 @@ export function Photo({ id, className }: { id: string; className?: string }) {
 }
 
 export function Body({ onCheckIn }: { onCheckIn: () => void }) {
-  const checkIns = useStore((s) => s.checkIns);
+  const state = useStore((s) => s);
+  const checkIns = state.checkIns;
   const withPhotos = checkIns.filter((c) => c.photos.length);
   const [a, setA] = useState(0);
   const [pose, setPose] = useState<Pose>('front');
   const weights = checkIns.filter((c) => c.weightKg).map((c) => ({ date: c.date, w: c.weightKg! }));
+  const waists = checkIns.filter((c) => c.waistCm).map((c) => ({ date: c.date, cm: c.waistCm! }));
+  const wellbeing = checkIns.filter((c) => c.sleep || c.energy);
+  const trend = weightTrend(state, Date.now());
   const first = withPhotos[a];
   const last = withPhotos[withPhotos.length - 1];
 
@@ -33,10 +39,18 @@ export function Body({ onCheckIn }: { onCheckIn: () => void }) {
       <button className="primary big" onClick={onCheckIn}>+ New check-in</button>
 
       <div className="card">
-        <h3>Body weight</h3>
+        <div className="card-head">
+          <h3>Body weight</h3>
+          {trend && <span className={`pill ${Math.abs(trend.perWeekKg) < 0.05 ? '' : 'green'}`}>{trend.perWeekKg >= 0 ? '+' : ''}{trend.perWeekKg.toFixed(2)} kg/week</span>}
+        </div>
         {weights.length >= 2 ? (
           <>
-            <LineChart values={weights.map((x) => x.w)} />
+            <TrendChart
+              ariaLabel="Body weight over time"
+              points={weights.map((x) => ({ t: new Date(x.date).getTime(), v: x.w }))}
+              format={(v) => `${Math.round(v * 10) / 10} kg`}
+              axisFormat={(v) => String(Math.round(v * 10) / 10)}
+            />
             <p className="muted small">
               {weights[0].w} kg ({fmtDate(weights[0].date)}) → {weights[weights.length - 1].w} kg ({fmtDate(weights[weights.length - 1].date)})
             </p>
@@ -45,6 +59,34 @@ export function Body({ onCheckIn }: { onCheckIn: () => void }) {
           <p className="muted small">Log your weight in a couple of check-ins to see the trend. Weigh in the same conditions each time, e.g. first thing in the morning.</p>
         )}
       </div>
+
+      {waists.length >= 2 && (
+        <div className="card">
+          <h3>Waist</h3>
+          <TrendChart ariaLabel="Waist over time" color="var(--run)" points={waists.map((x) => ({ t: new Date(x.date).getTime(), v: x.cm }))} format={(v) => `${Math.round(v * 10) / 10} cm`} axisFormat={(v) => String(Math.round(v))} />
+        </div>
+      )}
+
+      {wellbeing.length >= 2 && (
+        <div className="card">
+          <h3>How you've felt</h3>
+          <p className="tiny muted">From your check-ins, 1–5.</p>
+          <table className="mm-table">
+            <tbody>
+              {(['sleep', 'energy', 'stress', 'soreness'] as const).map((k) => {
+                const vals = wellbeing.map((c) => c[k] ?? 0).filter(Boolean);
+                return (
+                  <tr key={k}>
+                    <td style={{ textTransform: 'capitalize' }}>{k}</td>
+                    <td className="bar-cell"><Spark values={vals} width={120} color={k === 'stress' || k === 'soreness' ? 'var(--muted)' : 'var(--accent)'} /></td>
+                    <td className="num">{vals[vals.length - 1]}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {withPhotos.length >= 1 && (
         <div className="card">
@@ -178,15 +220,3 @@ export function CheckInForm({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function LineChart({ values }: { values: number[] }) {
-  const w = 300, h = 90, pad = 8;
-  const min = Math.min(...values), max = Math.max(...values);
-  const span = max - min || 1;
-  const pts = values.map((v, i) => [pad + (i * (w - 2 * pad)) / Math.max(1, values.length - 1), h - pad - ((v - min) / span) * (h - 2 * pad)]);
-  return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="spark" role="img">
-      <polyline points={pts.map((p) => p.join(',')).join(' ')} fill="none" stroke="var(--accent)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
-      {pts.map(([x, y], i) => <circle key={i} cx={x} cy={y} r="3" fill="var(--accent)" />)}
-    </svg>
-  );
-}

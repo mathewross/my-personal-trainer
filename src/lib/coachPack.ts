@@ -87,7 +87,8 @@ export function buildCoachPack(state: AppState, opts: { assessment?: boolean; ph
   P("## App's automatic analysis");
   for (const i of analyze(state, now)) P(`- [${i.level}] ${i.title}: ${i.detail}${i.refs.length ? ` (${i.refs.join(', ')})` : ''}`);
   P();
-  P('Weekly hard sets per muscle (4-week avg): ' + weeklySetsPerMuscle(state.sessions, now).map((v) => `${v.muscle} ${v.sets}`).join(', '));
+  P('Weekly hard sets per muscle (4-week avg, fractional credit for synergists): ' + weeklySetsPerMuscle(state.sessions, now).map((v) => `${v.muscle} ${v.sets}`).join(', '));
+  if (state.focusMuscles?.length) P(`Focus muscles chosen by me (prioritise these): ${state.focusMuscles.join(', ')}.`);
   P();
 
   // Lifting history

@@ -1,13 +1,14 @@
 import { getState, replaceState, resetState, setState, useStore } from '../store';
 import { EQUIPMENT } from '../data/exercises';
 import { DAY_SHORT } from '../lib/coach';
+import { MUSCLES } from '../data/muscles';
 import type { AppState } from '../types';
 import { Diagnostics } from './Diagnostics';
 import { inAndroidApp, saveFile } from '../lib/native';
 import { blobToDataUrl, dataUrlToBlob, getPhoto, putPhoto } from '../lib/photos';
 
 export function Me() {
-  const { profile, availability, equipment } = useStore((s) => s);
+  const { profile, availability, equipment, focusMuscles = [], theme = 'dark' } = useStore((s) => s);
   const setProfile = (patch: Partial<AppState['profile']>) => setState((s) => ({ ...s, profile: { ...s.profile, ...patch } }));
 
   const exportData = async () => {
@@ -53,6 +54,20 @@ export function Me() {
       </div>
 
       <div className="card">
+        <h3>Focus muscles</h3>
+        <p className="muted small">Pick up to 3 to prioritise. Their weekly set target goes up from 10 to 14, and the review and Claude will push them.</p>
+        <div className="chips">
+          {MUSCLES.map((m) => {
+            const on = focusMuscles.includes(m.id);
+            return (
+              <button key={m.id} className={`chip ${on ? 'on' : ''}`} disabled={!on && focusMuscles.length >= 3} style={!on && focusMuscles.length >= 3 ? { opacity: 0.45 } : undefined}
+                onClick={() => setState((s) => ({ ...s, focusMuscles: on ? (s.focusMuscles ?? []).filter((x) => x !== m.id) : [...(s.focusMuscles ?? []), m.id] }))}>{m.label}</button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="card">
         <h3>When can you train?</h3>
         <div className="chips">
           {DAY_SHORT.map((d, i) => (
@@ -78,6 +93,13 @@ export function Me() {
               {q.label}
             </label>
           ))}
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Appearance</h3>
+        <div className="segment" style={{ marginTop: 8 }}>
+          {(['dark', 'light', 'auto'] as const).map((t) => <button key={t} className={theme === t ? 'on' : ''} onClick={() => setState((s) => ({ ...s, theme: t }))}>{t === 'auto' ? 'Match phone' : t[0].toUpperCase() + t.slice(1)}</button>)}
         </div>
       </div>
 

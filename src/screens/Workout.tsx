@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
 import { setState, useStore } from '../store';
 import { EXERCISE_BY_ID, PATTERN_LABEL, alternativesFor, isAvailable, type EquipmentId } from '../data/exercises';
-import { buildEntry, progressionTarget } from '../lib/coach';
+import { buildEntry, lastPerformance, progressionTarget } from '../lib/coach';
+import { bests, score } from '../lib/stats';
+import { Icon } from '../components/Icon';
+import { fmtRest } from '../lib/stats';
+import { openExercise } from './ExerciseDetail';
 import type { LoggedExercise, Session } from '../types';
 
 function updateSession(id: string, fn: (s: Session) => Session) {
@@ -15,6 +19,12 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
   const [now, setNow] = useState(Date.now());
   const [swapFor, setSwapFor] = useState<number | null>(null);
   const [open, setOpen] = useState(0);
+
+  useEffect(() => {
+    if (rest) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [rest]);
 
   useEffect(() => {
     if (!rest) return;
@@ -53,8 +63,9 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
       activeSessionId: undefined,
       programStart: st.programStart ?? session.date,
       nextTemplate: tplIndex >= 0 ? (tplIndex + 1) % st.templates.length : st.nextTemplate,
-      sessions: st.sessions.map((s) => (s.id === session.id ? { ...s, finished: true } : s)),
+      sessions: st.sessions.map((s) => (s.id === session.id ? { ...s, finished: true, endedAt: new Date().toISOString() } : s)),
     }));
+    window.dispatchEvent(new CustomEvent('mpt:summary', { detail: session.id }));
   };
 
   const discard = () => {
@@ -69,16 +80,22 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
   const doneSets = session.entries.reduce((a, e) => a + e.sets.filter((s) => s.done).length, 0);
   const totalSets = session.entries.reduce((a, e) => a + e.sets.length, 0);
   const remaining = rest ? Math.max(0, Math.ceil((rest.end - now) / 1000)) : 0;
+  const elapsed = Math.max(0, Math.floor((now - new Date(session.date).getTime()) / 1000));
+  const elapsedStr = elapsed >= 3600 ? `${Math.floor(elapsed / 3600)}:${String(Math.floor((elapsed % 3600) / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}` : `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`;
+  const sessionPrs = session.entries.reduce((a, e) => a + prSets(previous, session.id, e).filter(Boolean).length, 0);
 
   return (
     <div className="screen workout">
       <header className="workout-head">
-        <button className="ghost small-btn" onClick={onMinimize}>‹ Back</button>
+        <button className="ghost icon-btn" aria-label="Back" onClick={onMinimize}><Icon name="back" /></button>
         <div>
-          <h2>{session.templateName}</h2>
+          <div className="row between">
+            <h2>{session.templateName}</h2>
+            <span className="timer"><Icon name="clock" size={14} />{elapsedStr}</span>
+          </div>
           <div className="progress"><div style={{ width: `${(doneSets / totalSets) * 100}%` }} /></div>
         </div>
-        <span className="muted small">{doneSets}/{totalSets}</span>
+        <span className="muted small num">{doneSets}/{totalSets}</span>
       </header>
 
       {session.entries.map((entry, i) => {
@@ -87,17 +104,26 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
         const complete = entry.sets.every((s) => s.done);
         const swapped = entry.exerciseId !== entry.plannedId;
         const isOpen = open === i;
+        const prs = prSets(previous, session.id, entry);
+        const g = gainVsLast(previous, entry);
         return (
           <div key={i} className={`card exercise ${complete ? 'complete' : ''}`}>
             <button className="exercise-head" onClick={() => setOpen(isOpen ? -1 : i)}>
-              <div>
-                <h3>{complete ? '✓ ' : ''}{ex?.name ?? entry.exerciseId}</h3>
-                <p className="muted small">
-                  {entry.sets.length} × {entry.repMin}–{entry.repMax} · rest {Math.round(entry.restSec / 60 * 10) / 10} min
+              <span className="ex-index">{complete ? <Icon name="check" size={16} /> : i + 1}</span>
+              <div className="grow">
+                <h3>{ex?.name ?? entry.exerciseId}</h3>
+                <p className="muted small" style={{ margin: 0 }}>
+                  {entry.sets.length} × {entry.repMin}–{entry.repMax} · rest {fmtRest(entry.restSec)}
                   {swapped && ` · swapped for ${EXERCISE_BY_ID[entry.plannedId]?.name}`}
                 </p>
+                {(g || prs.some(Boolean)) && (
+                  <div className="row" style={{ marginTop: 6, gap: 6 }}>
+                    {prs.some(Boolean) && <span className="pill gold" style={{ marginLeft: 0 }}><Icon name="trophy" size={12} />PR</span>}
+                    {g && <span className={`gain ${g.flat ? 'flat' : ''}`}>{g.text}</span>}
+                  </div>
+                )}
               </div>
-              <span className="chev">{isOpen ? '▾' : '▸'}</span>
+              <span className="chev" style={{ transform: isOpen ? 'rotate(90deg)' : undefined }}><Icon name="chevron" size={18} /></span>
             </button>
 
             {isOpen && (
@@ -108,7 +134,7 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
                   <div className="set-row head small muted"><span>Set</span><span>kg</span><span>Reps</span><span /></div>
                   {entry.sets.map((st, k) => (
                     <div key={k} className={`set-row ${st.done ? 'done' : ''}`}>
-                      <span className="muted">{k + 1}</span>
+                      <span className={`set-no ${prs[k] ? 'pr' : ''}`}>{prs[k] ? <Icon name="trophy" size={16} title="Personal record" /> : k + 1}</span>
                       <input
                         type="number" inputMode="decimal" step="0.5" value={st.weight}
                         onChange={(e) => setEntry(i, (en) => ({ ...en, sets: en.sets.map((x, j) => (j >= k && !x.done ? { ...x, weight: Number(e.target.value) } : x)) }))}
@@ -118,13 +144,14 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
                         <span>{st.reps}</span>
                         <button onClick={() => setEntry(i, (en) => ({ ...en, sets: en.sets.map((x, j) => (j === k ? { ...x, reps: x.reps + 1 } : x)) }))}>+</button>
                       </div>
-                      <button className={`check ${st.done ? 'on' : ''}`} onClick={() => toggleSet(i, k)} aria-label="Mark set done">✓</button>
+                      <button className={`check ${st.done ? 'on' : ''}`} onClick={() => toggleSet(i, k)} aria-label="Mark set done"><Icon name="check" size={20} /></button>
                     </div>
                   ))}
                 </div>
                 <div className="row">
                   <button className="ghost" onClick={() => setEntry(i, (e) => ({ ...e, sets: [...e.sets, { ...e.sets[e.sets.length - 1], done: false }] }))}>+ Set</button>
-                  <button className="ghost" onClick={() => setSwapFor(i)}>⇄ Alternative</button>
+                  <button className="ghost" onClick={() => setSwapFor(i)}><Icon name="swap" size={16} />Alternative</button>
+                  <button className="ghost" onClick={() => openExercise(entry.exerciseId)}><Icon name="chart" size={16} />History</button>
                 </div>
               </>
             )}
@@ -132,6 +159,7 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
         );
       })}
 
+      {sessionPrs > 0 && <div className="pr-toast"><Icon name="trophy" size={18} />{sessionPrs} personal record{sessionPrs === 1 ? '' : 's'} this workout</div>}
       <div className="row end">
         <button className="ghost danger" onClick={discard}>Discard</button>
         <button className="primary big" onClick={finish}>Finish workout</button>
@@ -164,6 +192,39 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
   );
 }
 
+/** For each set: is it done and better than anything before (by est. 1RM or weight)? First-ever session isn't a PR. */
+function prSets(previous: Session[], sessionId: string, entry: LoggedExercise): boolean[] {
+  const b = bests(previous, entry.exerciseId, sessionId);
+  if (!b.e1rm) return entry.sets.map(() => false);
+  let e = b.e1rm, w = b.weight;
+  return entry.sets.map((s) => {
+    if (!s.done || s.reps < 1) return false;
+    const est = score(s.weight, s.reps);
+    const pr = est > e + 0.01 || s.weight > w;
+    e = Math.max(e, est); w = Math.max(w, s.weight);
+    return pr;
+  });
+}
+
+/** "+2 reps since last time" / "+2.5 kg since last time", comparing completed sets with the same sets last session. */
+function gainVsLast(previous: Session[], entry: LoggedExercise) {
+  const done = entry.sets.filter((s) => s.done);
+  if (!done.length) return null;
+  const last = lastPerformance(previous, entry.exerciseId);
+  if (!last) return null;
+  const prevSets = last.entry.sets.filter((s) => s.done);
+  const topNow = Math.max(...done.map((s) => s.weight));
+  const topPrev = Math.max(...prevSets.map((s) => s.weight));
+  if (topNow !== topPrev) {
+    const d = Math.round((topNow - topPrev) * 10) / 10;
+    return { text: `${d > 0 ? '+' : ''}${d} kg since last time`, flat: d < 0 };
+  }
+  const n = Math.min(done.length, prevSets.length);
+  const reps = done.slice(0, n).reduce((a, s) => a + s.reps, 0) - prevSets.slice(0, n).reduce((a, s) => a + s.reps, 0);
+  if (reps === 0) return { text: 'Matched last time', flat: true };
+  return { text: `${reps > 0 ? '+' : ''}${reps} rep${Math.abs(reps) === 1 ? '' : 's'} since last time`, flat: reps < 0 };
+}
+
 function SwapSheet({ entry, owned, onClose, onPick }: {
   entry: LoggedExercise;
   owned: EquipmentId[];
@@ -189,6 +250,47 @@ function SwapSheet({ entry, owned, onClose, onPick }: {
           );
         })}
         <button className="ghost" onClick={onClose}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+export function WorkoutSummary({ id, onClose }: { id: string; onClose: () => void }) {
+  const sessions = useStore((s) => s.sessions);
+  const session = sessions.find((s) => s.id === id);
+  if (!session) return null;
+  const previous = sessions.filter((s) => s.id !== id);
+  const sets = session.entries.reduce((a, e) => a + e.sets.filter((x) => x.done).length, 0);
+  const volume = session.entries.reduce((a, e) => a + e.sets.filter((x) => x.done).reduce((b, x) => b + x.weight * x.reps, 0), 0);
+  const mins = session.endedAt ? Math.round((new Date(session.endedAt).getTime() - new Date(session.date).getTime()) / 60000) : undefined;
+  const rows = session.entries.map((e) => ({ e, prs: prSets(previous, id, e).filter(Boolean).length, g: gainVsLast(previous, e) })).filter((r) => r.e.sets.some((x) => x.done));
+  const prCount = rows.reduce((a, r) => a + r.prs, 0);
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="summary-hero">
+          <span className="avatar gold" style={{ margin: '0 auto 8px', width: 56, height: 56, borderRadius: 18 }}><Icon name={prCount ? 'trophy' : 'check'} size={28} /></span>
+          <h2>Workout complete</h2>
+          <p className="muted">{session.templateName}</p>
+        </div>
+        <div className="stats">
+          <div className="stat"><span className="lbl">Duration</span><span className="num">{mins ?? '–'}<small> min</small></span></div>
+          <div className="stat"><span className="lbl">Sets</span><span className="num">{sets}</span></div>
+          <div className="stat"><span className="lbl">Volume</span><span className="num">{volume >= 1000 ? `${Math.round(volume / 100) / 10}k` : Math.round(volume)}<small> kg</small></span></div>
+        </div>
+        {prCount > 0 && <div className="pr-toast"><Icon name="trophy" size={18} />{prCount} new personal record{prCount === 1 ? '' : 's'}!</div>}
+        <div className="card list">
+          {rows.map(({ e, prs, g }, i) => (
+            <div key={i} className="list-row">
+              <div className="grow">
+                <p className="small"><b>{EXERCISE_BY_ID[e.exerciseId]?.name}</b>{prs > 0 && <Icon name="trophy" size={13} className="gold-ico" />}</p>
+                <p className="tiny muted">{e.sets.filter((x) => x.done).map((x) => `${x.weight}×${x.reps}`).join('  ·  ')}</p>
+              </div>
+              {g && <span className={`gain ${g.flat ? 'flat' : ''}`}>{g.text.replace(' since last time', '')}</span>}
+            </div>
+          ))}
+        </div>
+        <button className="primary big" onClick={onClose}>Done</button>
       </div>
     </div>
   );
