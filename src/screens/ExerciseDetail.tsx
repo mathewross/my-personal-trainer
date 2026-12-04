@@ -6,6 +6,7 @@ import { exerciseHistory, PR_LABEL } from '../lib/stats';
 import { fmtDate } from '../lib/coach';
 import { TrendChart } from '../components/charts';
 import { Icon } from '../components/Icon';
+import { ExerciseDemo } from '../components/ExerciseDemo';
 
 export const openExercise = (id: string) => window.dispatchEvent(new CustomEvent('mpt:exercise', { detail: id }));
 
@@ -38,6 +39,7 @@ export function ExerciseDetail({ id, onClose }: { id: string; onClose: () => voi
           {primaryMuscles(id).map((m) => <span key={m} className="primary-m">{MUSCLE_BY_ID[m].label}</span>)}
           {secondaryMuscles(id).map((m) => <span key={m}>{MUSCLE_BY_ID[m].label}</span>)}
         </div>
+        <ExerciseDemo id={id} name={ex?.name ?? id} />
 
         {hist.length === 0 ? (
           <p className="muted small" style={{ marginTop: 12 }}>No sets logged yet. Your trend and records appear after your first workout with this exercise.</p>

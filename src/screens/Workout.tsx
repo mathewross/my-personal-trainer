@@ -6,6 +6,7 @@ import { bests, score } from '../lib/stats';
 import { Icon } from '../components/Icon';
 import { fmtRest } from '../lib/stats';
 import { openExercise } from './ExerciseDetail';
+import { ExerciseDemo } from '../components/ExerciseDemo';
 import { ExercisePicker } from './Plan';
 import type { LoggedExercise, Session } from '../types';
 
@@ -142,6 +143,7 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
 
             {isOpen && (
               <>
+                <ExerciseDemo id={entry.exerciseId} name={ex?.name ?? entry.exerciseId} />
                 <p className={`hint ${target.kind}`}>{target.message}</p>
                 {ex?.cue && <p className="muted small">{ex.cue}</p>}
                 {bw && <p className="tiny muted">Bodyweight exercise: leave kg empty for normal reps, or enter the extra weight if you use a belt or vest.</p>}
