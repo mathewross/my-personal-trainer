@@ -10,6 +10,7 @@ import { Coach } from './screens/Coach';
 import { CheckInForm } from './screens/Body';
 import { ExerciseDetail } from './screens/ExerciseDetail';
 import { Icon, type IconName } from './components/Icon';
+import { autoSyncIntervals } from './lib/intervals';
 
 export type Tab = 'today' | 'plan' | 'runs' | 'progress' | 'coach' | 'me';
 
@@ -41,6 +42,14 @@ export function App() {
   const [exercise, setExercise] = useState<string | null>(null);
   const [summary, setSummary] = useState<string | null>(null);
   useTheme();
+
+  // Pull new runs from Intervals.icu when the app opens or comes back to the foreground.
+  useEffect(() => {
+    autoSyncIntervals();
+    const onVis = () => document.visibilityState === 'visible' && autoSyncIntervals();
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
 
   useEffect(() => {
     const open = () => setInWorkout(true);

@@ -24,7 +24,11 @@ import androidx.core.content.FileProvider;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
@@ -178,6 +182,41 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 toast("Share failed: " + e.getMessage());
             }
+        }
+
+        /**
+         * GET a URL natively (no CORS) and hand the result back via window.__nativeHttp(id, status, body).
+         * Only https requests to intervals.icu are allowed, so the page can't use this as a general proxy.
+         */
+        @JavascriptInterface
+        public void httpGet(String id, String url, String auth) {
+            new Thread(() -> {
+                int status = 0;
+                String body;
+                try {
+                    if (!url.startsWith("https://intervals.icu/api/")) throw new Exception("host not allowed");
+                    HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                    c.setConnectTimeout(15000);
+                    c.setReadTimeout(30000);
+                    c.setRequestProperty("Authorization", auth);
+                    c.setRequestProperty("Accept", "application/json");
+                    status = c.getResponseCode();
+                    InputStream in = status < 400 ? c.getInputStream() : c.getErrorStream();
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    if (in != null) {
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        in.close();
+                    }
+                    body = out.toString("UTF-8");
+                    c.disconnect();
+                } catch (Exception e) {
+                    body = String.valueOf(e.getMessage());
+                }
+                final String js = "window.__nativeHttp(" + JSONObject.quote(id) + "," + status + "," + JSONObject.quote(body) + ")";
+                runOnUiThread(() -> web.evaluateJavascript(js, null));
+            }).start();
         }
 
         @JavascriptInterface

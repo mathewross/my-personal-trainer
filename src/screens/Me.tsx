@@ -6,6 +6,8 @@ import type { AppState } from '../types';
 import { Diagnostics } from './Diagnostics';
 import { inAndroidApp, saveFile } from '../lib/native';
 import { blobToDataUrl, dataUrlToBlob, getPhoto, putPhoto } from '../lib/photos';
+import { useState } from 'react';
+import { syncIntervals } from '../lib/intervals';
 
 export function Me() {
   const { profile, availability, equipment, focusMuscles = [], theme = 'dark' } = useStore((s) => s);
@@ -18,7 +20,9 @@ export function Me() {
       const b = await getPhoto(p.id);
       if (b) photos[p.id] = await blobToDataUrl(b);
     }
-    const blob = new Blob([JSON.stringify({ ...s, _photos: photos })], { type: 'application/json' });
+    // Leave the Intervals.icu API key out of backups (they may be stored in the cloud).
+    const safe = { ...s, intervals: s.intervals ? { ...s.intervals, apiKey: '' } : undefined };
+    const blob = new Blob([JSON.stringify({ ...safe, _photos: photos })], { type: 'application/json' });
     await saveFile(`trainer-backup-${new Date().toISOString().slice(0, 10)}.json`, blob);
   };
 
@@ -96,6 +100,8 @@ export function Me() {
         </div>
       </div>
 
+      <IntervalsCard />
+
       <div className="card">
         <h3>Appearance</h3>
         <div className="segment" style={{ marginTop: 8 }}>
@@ -121,6 +127,60 @@ export function Me() {
       )}
       <Diagnostics />
       <p className="tiny muted" style={{ textAlign: 'center' }}>Version {__BUILD__} UTC</p>
+    </div>
+  );
+}
+
+export const ago = (iso?: string) => {
+  if (!iso) return 'never';
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+};
+
+function IntervalsCard() {
+  const cfg = useStore((s) => s.intervals);
+  const [key, setKey] = useState(cfg?.apiKey ?? '');
+  const [athlete, setAthlete] = useState(cfg?.athleteId ?? '');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const connected = !!cfg?.apiKey;
+
+  const connect = async () => {
+    setBusy(true); setMsg('');
+    setState((s) => ({ ...s, intervals: { ...s.intervals, apiKey: key.trim(), athleteId: athlete.trim() || undefined } }));
+    try {
+      const r = await syncIntervals();
+      setMsg(`Connected. Found ${r.found} run${r.found === 1 ? '' : 's'} in the last 12 months; ${r.message.toLowerCase()}${r.skippedStrava ? ` (${r.skippedStrava} Strava-only activities can't be read through Intervals.icu.)` : ''}`);
+    } catch (e) {
+      // Don't keep a key that doesn't work: go back to the setup form.
+      setState((s) => ({ ...s, intervals: undefined }));
+      setMsg((e as Error).message);
+    }
+    setBusy(false);
+  };
+
+  return (
+    <div className="card">
+      <h3>Garmin runs (via Intervals.icu)</h3>
+      {connected ? (
+        <>
+          <p className="small">Connected. New runs are pulled in automatically when you open the app.</p>
+          <p className="tiny muted">Last sync {ago(cfg?.lastSync)}{cfg?.lastResult ? ` · ${cfg.lastResult}` : ''}</p>
+          <div className="row">
+            <button className="primary small-btn" disabled={busy} onClick={async () => { setBusy(true); try { setMsg((await syncIntervals()).message); } catch (e) { setMsg((e as Error).message); } setBusy(false); }}>{busy ? 'Syncing…' : 'Sync now'}</button>
+            <button className="ghost small-btn" onClick={() => confirm('Disconnect Intervals.icu? Runs already imported stay.') && setState((s) => ({ ...s, intervals: undefined }))}>Disconnect</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="muted small">Runs from your Garmin watch appear here automatically. In Intervals.icu: <b>Settings</b> → scroll to <b>Developer Settings</b> → generate an <b>API key</b> and copy it.</p>
+          <label>API key<input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Paste your key" /></label>
+          <label>Athlete ID (optional)<input value={athlete} onChange={(e) => setAthlete(e.target.value)} placeholder="e.g. i123456 (leave empty to use the key's owner)" /></label>
+          <button className="primary" disabled={!key.trim() || busy} onClick={connect}>{busy ? 'Connecting…' : 'Connect and import'}</button>
+          <p className="tiny muted">The key is stored only on this phone and isn't included in backups or coach packs. Runs already in the app (e.g. from a Strava import) aren't duplicated.</p>
+        </>
+      )}
+      {msg && <p className="small hint">{msg}</p>}
     </div>
   );
 }

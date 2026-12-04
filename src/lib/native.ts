@@ -48,3 +48,22 @@ export async function shareFiles(files: File[], text: string): Promise<boolean> 
   }
   return false;
 }
+
+/* ---------- Native HTTP (Android app only) ---------- */
+// Used when a site blocks direct browser requests (CORS). The app makes the request and calls back.
+type NativeHttp = { httpGet?(id: string, url: string, auth: string): void };
+const pending = new Map<string, (r: { status: number; body: string }) => void>();
+(window as unknown as { __nativeHttp: (id: string, status: number, body: string) => void }).__nativeHttp = (id, status, body) => {
+  pending.get(id)?.({ status, body });
+  pending.delete(id);
+};
+export const canNativeHttp = () => typeof (bridge() as (Bridge & NativeHttp) | undefined)?.httpGet === 'function';
+export function nativeGet(url: string, auth: string): Promise<{ status: number; body: string }> {
+  const b = bridge() as Bridge & NativeHttp;
+  const id = Math.random().toString(36).slice(2);
+  return new Promise((resolve, reject) => {
+    pending.set(id, resolve);
+    setTimeout(() => { if (pending.delete(id)) reject(new Error('Request timed out')); }, 30000);
+    b.httpGet!(id, url, auth);
+  });
+}

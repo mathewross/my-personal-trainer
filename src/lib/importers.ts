@@ -11,7 +11,7 @@ export interface ImportResult {
 
 const RUN_WORDS = /run|jog|trail|treadmill|track/i;
 
-function makeRun(p: {
+export function makeRun(p: {
   start: Date;
   distanceKm: number;
   durationSec: number;

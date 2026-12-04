@@ -6,6 +6,8 @@ import type { Run, RunType } from '../types';
 import { monthlyTotals, pace, runRecords, startOfWeek, weeklySeries } from '../lib/stats';
 import { BarChart, TrendChart } from '../components/charts';
 import { Icon } from '../components/Icon';
+import { syncIntervals } from '../lib/intervals';
+import { ago } from './Me';
 
 const TYPES: { id: RunType; label: string }[] = [
   { id: 'easy', label: 'Easy' },
@@ -24,6 +26,8 @@ export function Runs({ startOpen }: { startOpen: boolean }) {
   const [importing, setImporting] = useState(false);
   const [shown, setShown] = useState(30);
   const [range, setRange] = useState<12 | 26 | 52>(12);
+  const icu = useStore((s) => s.intervals);
+  const [syncing, setSyncing] = useState(false);
 
   const weeks = weeklySeries(runs, (r) => r.date, (r) => r.distanceKm, range);
   const thisWeek = startOfWeek().getTime();
@@ -49,6 +53,15 @@ export function Runs({ startOpen }: { startOpen: boolean }) {
         <button className="primary big" onClick={() => setOpen(true)}><Icon name="plus" />Log a run</button>
         <button className="ghost big-ghost" onClick={() => setImporting(true)}><Icon name="upload" size={18} />Import</button>
       </div>
+
+      {icu?.apiKey ? (
+        <div className="row between small muted" style={{ padding: '0 2px' }}>
+          <span>Garmin sync: {ago(icu.lastSync)}{icu.lastResult?.startsWith('Sync failed') ? ' · failed' : ''}</span>
+          <button className="link small" disabled={syncing} onClick={async () => { setSyncing(true); try { await syncIntervals(); } catch (e) { alert((e as Error).message); } setSyncing(false); }}>{syncing ? 'Syncing…' : 'Sync now'}</button>
+        </div>
+      ) : (
+        <p className="tiny muted" style={{ margin: '0 2px' }}>Want Garmin runs to appear automatically? Connect Intervals.icu in ⚙ Settings.</p>
+      )}
 
       {runs.length === 0 ? (
         <div className="card empty"><Icon name="route" size={32} /><p className="muted">No runs yet. Log one, or import your history from Strava or Garmin.</p></div>
@@ -128,7 +141,7 @@ export function Runs({ startOpen }: { startOpen: boolean }) {
               <div className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
                 <span className="avatar run"><Icon name="route" size={18} /></span>
                 <div>
-                  <h3>{r.distanceKm} km <span className={`tag ${r.type}`}>{r.type}</span>{r.source !== 'manual' && <span className="tiny muted"> · {r.source}</span>}</h3>
+                  <h3>{r.distanceKm} km <span className={`tag ${r.type}`}>{r.type}</span>{r.source !== 'manual' && <span className="tiny muted"> · {r.source === 'intervals' ? 'garmin' : r.source}</span>}</h3>
                   <p className="muted small">{fmtDate(r.date)} · {formatDuration(r.durationSec)} · {formatPace(r.distanceKm, r.durationSec)}{r.avgHr ? ` · ♥ ${r.avgHr}` : ''}{r.effort ? ` · RPE ${r.effort}` : ''}</p>
                   {r.notes && <p className="small">{r.notes}</p>}
                 </div>

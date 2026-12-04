@@ -63,7 +63,7 @@ export interface Run {
   externalKey?: string;
 }
 
-export type RunSource = 'manual' | 'strava' | 'garmin' | 'file';
+export type RunSource = 'manual' | 'strava' | 'garmin' | 'file' | 'intervals';
 
 export interface CheckIn {
   id: string;
@@ -131,4 +131,6 @@ export interface AppState {
   /** Daily weigh-ins, one per day. */
   weighIns?: { date: string; kg: number }[];
   theme?: 'dark' | 'light' | 'auto';
+  /** Intervals.icu sync settings (key is stored only on this device). */
+  intervals?: { apiKey: string; athleteId?: string; lastSync?: string; lastResult?: string };
 }
