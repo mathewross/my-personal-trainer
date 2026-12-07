@@ -14,6 +14,41 @@ function updateSession(id: string, fn: (s: Session) => Session) {
   setState((st) => ({ ...st, sessions: st.sessions.map((s) => (s.id === id ? fn(s) : s)) }));
 }
 
+/** Drop superset ids that only one exercise still has. */
+function tidySupersets(entries: LoggedExercise[]): LoggedExercise[] {
+  const count: Record<string, number> = {};
+  entries.forEach((e) => { if (e.superset) count[e.superset] = (count[e.superset] ?? 0) + 1; });
+  return entries.map((e) => (e.superset && count[e.superset] < 2 ? { ...e, superset: undefined } : e));
+}
+
+/**
+ * Put an exercise into the superset of entry `i` (creating one if needed). `from` is the index of an exercise
+ * already in the workout, which is moved out of its place; otherwise `fresh` is added. Members are kept together.
+ */
+function addToSuperset(entries: LoggedExercise[], i: number, pick: { from: number } | { fresh: LoggedExercise }) {
+  const gid = entries[i].superset ?? Math.random().toString(36).slice(2, 8);
+  const arr = entries.map((e, j) => (j === i ? { ...e, superset: gid } : e));
+  const anchor = arr[i];
+  let moving: LoggedExercise;
+  if ('from' in pick) { moving = { ...arr[pick.from], superset: gid }; arr.splice(pick.from, 1); }
+  else moving = { ...pick.fresh, superset: gid };
+  let last = -1;
+  arr.forEach((e, j) => { if (e.superset === gid) last = j; });
+  arr.splice(last + 1, 0, moving);
+  return { entries: tidySupersets(arr), anchorIndex: arr.indexOf(anchor), movedIndex: arr.indexOf(moving) };
+}
+
+/** Consecutive runs of entries: a lone exercise, or the members of one superset. */
+function blocks(entries: LoggedExercise[]) {
+  const out: { superset?: string; idx: number[] }[] = [];
+  entries.forEach((e, i) => {
+    const prev = out[out.length - 1];
+    if (e.superset && prev?.superset === e.superset) prev.idx.push(i);
+    else out.push({ superset: e.superset, idx: [i] });
+  });
+  return out;
+}
+
 export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimize: () => void }) {
   const state = useStore((s) => s);
   const session = state.sessions.find((s) => s.id === sessionId);
@@ -22,6 +57,7 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
   const [swapFor, setSwapFor] = useState<number | null>(null);
   const [open, setOpen] = useState(0);
   const [adding, setAdding] = useState(false);
+  const [supersetFor, setSupersetFor] = useState<number | null>(null);
 
   useEffect(() => {
     if (rest) return;
@@ -52,10 +88,22 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
     const wasDone = entry.sets[k].done;
     setEntry(i, (e) => ({ ...e, sets: e.sets.map((st, j) => (j === k ? { ...st, done: !st.done } : st)) }));
     if (!wasDone) {
-      if (!session.backdated) setRest({ end: Date.now() + entry.restSec * 1000, total: entry.restSec });
+      // In a superset, go straight to the next exercise; rest once the round is done.
+      const members = entry.superset ? session.entries.flatMap((e, j) => (e.superset === entry.superset ? [j] : [])) : [i];
+      const doneAfter = (j: number) => session.entries[j].sets.every((st, m) => (j === i && m === k ? true : st.done));
+      const nextInRound = entry.superset ? members.slice(members.indexOf(i) + 1).find((j) => !doneAfter(j)) : undefined;
       setNow(Date.now());
-      const allDone = entry.sets.every((st, j) => (j === k ? true : st.done));
-      if (allDone && i < session.entries.length - 1) setOpen(i + 1);
+      if (nextInRound !== undefined) {
+        setRest(null);
+        setOpen(nextInRound);
+      } else {
+        const restSec = Math.max(...members.map((j) => session.entries[j].restSec));
+        if (!session.backdated) setRest({ end: Date.now() + restSec * 1000, total: restSec });
+        const firstOpen = members.find((j) => !doneAfter(j));
+        const after = members[members.length - 1] + 1;
+        if (firstOpen !== undefined) setOpen(firstOpen);
+        else if (after < session.entries.length) setOpen(after);
+      }
     }
   };
 
@@ -95,23 +143,29 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
   const elapsedStr = elapsed >= 3600 ? `${Math.floor(elapsed / 3600)}:${String(Math.floor((elapsed % 3600) / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}` : `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`;
   const sessionPrs = session.entries.reduce((a, e) => a + prSets(previous, session.id, e).filter(Boolean).length, 0);
 
-  return (
-    <div className="screen workout">
-      <header className="workout-head">
-        <button className="ghost icon-btn" aria-label="Back" onClick={onMinimize}><Icon name="back" /></button>
-        <div>
-          <div className="row between">
-            <h2>{session.templateName}</h2>
-            {session.backdated
-              ? <span className="timer">{new Date(session.date).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</span>
-              : <span className="timer"><Icon name="clock" size={14} />{elapsedStr}</span>}
-          </div>
-          <div className="progress"><div style={{ width: `${totalSets ? (doneSets / totalSets) * 100 : 0}%` }} /></div>
-        </div>
-        <span className="muted small num">{doneSets}/{totalSets}</span>
-      </header>
 
-      {session.entries.map((entry, i) => {
+  /** Take entry i out of its superset and place it straight after the group. */
+  const unlink = (i: number) => {
+    const gid = session.entries[i].superset;
+    const arr = [...session.entries];
+    const [moving] = arr.splice(i, 1);
+    let last = -1;
+    arr.forEach((e, j) => { if (e.superset === gid) last = j; });
+    arr.splice(last + 1, 0, { ...moving, superset: undefined });
+    updateSession(session.id, (s) => ({ ...s, entries: tidySupersets(arr) }));
+    setOpen(last + 1);
+  };
+
+  const supersetWith = (pick: { from: number } | { fresh: LoggedExercise }) => {
+    if (supersetFor === null) return;
+    const r = addToSuperset(session.entries, supersetFor, pick);
+    updateSession(session.id, (s) => ({ ...s, entries: r.entries }));
+    setOpen(r.anchorIndex);
+    setSupersetFor(null);
+  };
+
+  const renderEntry = (i: number, member: number) => {
+        const entry = session.entries[i];
         const ex = EXERCISE_BY_ID[entry.exerciseId];
         const target = progressionTarget(previous, entry.exerciseId, entry.repMin, entry.repMax);
         const complete = entry.sets.every((s) => s.done);
@@ -124,7 +178,7 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
         return (
           <div key={i} className={`card exercise ${complete ? 'complete' : ''}`}>
             <button className="exercise-head" onClick={() => setOpen(isOpen ? -1 : i)}>
-              <span className="ex-index">{complete ? <Icon name="check" size={16} /> : i + 1}</span>
+              <span className="ex-index">{complete ? <Icon name="check" size={16} /> : member >= 0 ? String.fromCharCode(65 + member) : i + 1}</span>
               <div className="grow">
                 <h3>{ex?.name ?? entry.exerciseId}</h3>
                 <p className="muted small" style={{ margin: 0 }}>
@@ -171,10 +225,42 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
                   <button className="ghost" onClick={() => setEntry(i, (e) => ({ ...e, sets: [...e.sets, { ...e.sets[e.sets.length - 1], done: false }] }))}>+ Set</button>
                   <button className="ghost" onClick={() => setSwapFor(i)}><Icon name="swap" size={16} />Alternative</button>
                   <button className="ghost" onClick={() => openExercise(entry.exerciseId)}><Icon name="chart" size={16} />History</button>
-                  <button className="ghost danger" onClick={() => confirm(`Remove ${ex?.name ?? 'this exercise'} from this workout?`) && updateSession(session.id, (s) => ({ ...s, entries: s.entries.filter((_, j) => j !== i) }))}><Icon name="trash" size={16} />Remove</button>
+                  <button className="ghost" onClick={() => setSupersetFor(i)}><Icon name="link" size={16} />{entry.superset ? 'Add to superset' : 'Superset'}</button>
+                  {entry.superset && <button className="ghost" onClick={() => unlink(i)}><Icon name="unlink" size={16} />Take out of superset</button>}
+                  <button className="ghost danger" onClick={() => confirm(`Remove ${ex?.name ?? 'this exercise'} from this workout?`) && updateSession(session.id, (s) => ({ ...s, entries: tidySupersets(s.entries.filter((_, j) => j !== i)) }))}><Icon name="trash" size={16} />Remove</button>
                 </div>
               </>
             )}
+          </div>
+        );
+  };
+
+  return (
+    <div className="screen workout">
+      <header className="workout-head">
+        <button className="ghost icon-btn" aria-label="Back" onClick={onMinimize}><Icon name="back" /></button>
+        <div>
+          <div className="row between">
+            <h2>{session.templateName}</h2>
+            {session.backdated
+              ? <span className="timer">{new Date(session.date).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+              : <span className="timer"><Icon name="clock" size={14} />{elapsedStr}</span>}
+          </div>
+          <div className="progress"><div style={{ width: `${totalSets ? (doneSets / totalSets) * 100 : 0}%` }} /></div>
+        </div>
+        <span className="muted small num">{doneSets}/{totalSets}</span>
+      </header>
+
+      {blocks(session.entries).map((block) => {
+        const cards = block.idx.map((i) => renderEntry(i, block.superset ? block.idx.indexOf(i) : -1));
+        if (!block.superset) return cards[0];
+        return (
+          <div key={block.superset} className="superset">
+            <div className="superset-head">
+              <Icon name="link" size={16} /><b>Superset</b>
+              <span className="tiny muted grow">Do one set of each back to back, then rest</span>
+            </div>
+            {cards}
           </div>
         );
       })}
@@ -210,6 +296,29 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
           }}
         />
       )}
+
+      {supersetFor !== null && (() => {
+        const anchor = session.entries[supersetFor];
+        const name = EXERCISE_BY_ID[anchor.exerciseId]?.name ?? anchor.exerciseId;
+        const others = session.entries
+          .map((e, index) => ({ e, index }))
+          .filter(({ e, index }) => index !== supersetFor && (!anchor.superset || e.superset !== anchor.superset))
+          .map(({ e, index }) => ({
+            index,
+            name: EXERCISE_BY_ID[e.exerciseId]?.name ?? e.exerciseId,
+            detail: `${e.sets.filter((x) => x.done).length}/${e.sets.length} sets${e.superset ? ' · in another superset' : ''} · moves here`,
+          }));
+        return (
+          <ExercisePicker
+            title={`Superset with ${name}`}
+            note="Pick one already in this workout to move it here, or add a new one. You'll alternate sets and rest after each round."
+            inWorkout={others}
+            onPickExisting={(from) => supersetWith({ from })}
+            onPick={(id) => supersetWith({ fresh: buildEntry(previous, id, id, { sets: anchor.sets.length, repMin: 8, repMax: 12, restSec: anchor.restSec }) })}
+            onClose={() => setSupersetFor(null)}
+          />
+        );
+      })()}
 
       {swapFor !== null && (
         <SwapSheet

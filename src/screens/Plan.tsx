@@ -148,15 +148,34 @@ function ItemEditor({ templateId, index, item, last }: { templateId: string; ind
   );
 }
 
-export function ExercisePicker({ onClose, onPick }: { onClose: () => void; onPick: (id: string) => void }) {
+export function ExercisePicker({ onClose, onPick, title = 'Add exercise', note, inWorkout, onPickExisting }: {
+  onClose: () => void;
+  onPick: (id: string) => void;
+  title?: string;
+  note?: string;
+  /** Exercises already in the workout, shown first (e.g. to move one into a superset). */
+  inWorkout?: { index: number; name: string; detail: string }[];
+  onPickExisting?: (index: number) => void;
+}) {
   const equipment = useStore((s) => s.equipment);
   const [q, setQ] = useState('');
   const groups = Object.keys(PATTERN_LABEL) as Pattern[];
   return (
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
-        <h3>Add exercise</h3>
-        <input placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+        <h3>{title}</h3>
+        {note && <p className="muted small">{note}</p>}
+        <input placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus={!inWorkout?.length} />
+        {!!inWorkout?.length && onPickExisting && (
+          <div>
+            <p className="eyebrow">In this workout</p>
+            {inWorkout.filter((w) => w.name.toLowerCase().includes(q.toLowerCase())).map((w) => (
+              <button key={w.index} className="option" onClick={() => onPickExisting(w.index)}>
+                <span>{w.name}</span><span className="tiny muted">{w.detail}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {groups.map((g) => {
           const list = EXERCISES.filter((e) => e.pattern === g && e.name.toLowerCase().includes(q.toLowerCase()));
           if (!list.length) return null;

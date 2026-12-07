@@ -384,3 +384,10 @@ details summary::-webkit-details-marker { display: none; }
   .demo-pair img { width: 100%; border-radius: 10px; background: var(--card-2); }
   .demo-pair figcaption { font-size: 12px; color: var(--muted); text-align: center; margin-top: 2px; }
 }
+
+/* Supersets */
+.superset { position: relative; border-left: 3px solid var(--accent); border-radius: 4px 18px 18px 4px; padding-left: 8px; margin: 4px 0 12px; display: flex; flex-direction: column; gap: 8px; }
+.superset > .card { margin: 0; }
+.superset-head { display: flex; align-items: center; gap: 6px; color: var(--accent); padding: 2px 4px 0; }
+.superset-head b { font-size: 14px; }
+.superset-head .muted { color: var(--muted); }

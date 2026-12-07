@@ -31,6 +31,8 @@ export interface LoggedExercise {
   repMax: number;
   restSec: number;
   sets: LoggedSet[];
+  /** Exercises sharing this id are a superset: done back to back, resting after each round. Members sit next to each other. */
+  superset?: string;
 }
 
 export interface Session {
