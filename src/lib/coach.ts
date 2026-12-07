@@ -72,7 +72,7 @@ export function prepareEntry(state: AppState, item: TemplateItem): LoggedExercis
     );
     if (alt) exerciseId = alt.id;
   }
-  return buildEntry(state.sessions, exerciseId, item.exerciseId, item);
+  return { ...buildEntry(state.sessions, exerciseId, item.exerciseId, item), superset: item.superset };
 }
 
 export function buildEntry(

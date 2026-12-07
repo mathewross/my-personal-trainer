@@ -391,3 +391,6 @@ details summary::-webkit-details-marker { display: none; }
 .superset-head { display: flex; align-items: center; gap: 6px; color: var(--accent); padding: 2px 4px 0; }
 .superset-head b { font-size: 14px; }
 .superset-head .muted { color: var(--muted); }
+.items li.plan-superset { border-top: 1px solid var(--line); padding: 10px 0 10px 10px; margin: 0; gap: 10px; border-radius: 0; border-left: 3px solid var(--accent); }
+.items .item-edit + .item-edit { border-top: 1px solid var(--line); padding-top: 10px; }
+.item-editor .row.tight .small-btn { display: inline-flex; align-items: center; gap: 4px; }

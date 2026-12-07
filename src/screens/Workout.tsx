@@ -9,44 +9,10 @@ import { openExercise } from './ExerciseDetail';
 import { ExerciseDemo } from '../components/ExerciseDemo';
 import { ExercisePicker } from './Plan';
 import type { LoggedExercise, Session } from '../types';
+import { addToSuperset, blocks, removeFromSuperset, tidySupersets } from '../lib/superset';
 
 function updateSession(id: string, fn: (s: Session) => Session) {
   setState((st) => ({ ...st, sessions: st.sessions.map((s) => (s.id === id ? fn(s) : s)) }));
-}
-
-/** Drop superset ids that only one exercise still has. */
-function tidySupersets(entries: LoggedExercise[]): LoggedExercise[] {
-  const count: Record<string, number> = {};
-  entries.forEach((e) => { if (e.superset) count[e.superset] = (count[e.superset] ?? 0) + 1; });
-  return entries.map((e) => (e.superset && count[e.superset] < 2 ? { ...e, superset: undefined } : e));
-}
-
-/**
- * Put an exercise into the superset of entry `i` (creating one if needed). `from` is the index of an exercise
- * already in the workout, which is moved out of its place; otherwise `fresh` is added. Members are kept together.
- */
-function addToSuperset(entries: LoggedExercise[], i: number, pick: { from: number } | { fresh: LoggedExercise }) {
-  const gid = entries[i].superset ?? Math.random().toString(36).slice(2, 8);
-  const arr = entries.map((e, j) => (j === i ? { ...e, superset: gid } : e));
-  const anchor = arr[i];
-  let moving: LoggedExercise;
-  if ('from' in pick) { moving = { ...arr[pick.from], superset: gid }; arr.splice(pick.from, 1); }
-  else moving = { ...pick.fresh, superset: gid };
-  let last = -1;
-  arr.forEach((e, j) => { if (e.superset === gid) last = j; });
-  arr.splice(last + 1, 0, moving);
-  return { entries: tidySupersets(arr), anchorIndex: arr.indexOf(anchor), movedIndex: arr.indexOf(moving) };
-}
-
-/** Consecutive runs of entries: a lone exercise, or the members of one superset. */
-function blocks(entries: LoggedExercise[]) {
-  const out: { superset?: string; idx: number[] }[] = [];
-  entries.forEach((e, i) => {
-    const prev = out[out.length - 1];
-    if (e.superset && prev?.superset === e.superset) prev.idx.push(i);
-    else out.push({ superset: e.superset, idx: [i] });
-  });
-  return out;
 }
 
 export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimize: () => void }) {
@@ -144,22 +110,16 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
   const sessionPrs = session.entries.reduce((a, e) => a + prSets(previous, session.id, e).filter(Boolean).length, 0);
 
 
-  /** Take entry i out of its superset and place it straight after the group. */
   const unlink = (i: number) => {
-    const gid = session.entries[i].superset;
-    const arr = [...session.entries];
-    const [moving] = arr.splice(i, 1);
-    let last = -1;
-    arr.forEach((e, j) => { if (e.superset === gid) last = j; });
-    arr.splice(last + 1, 0, { ...moving, superset: undefined });
-    updateSession(session.id, (s) => ({ ...s, entries: tidySupersets(arr) }));
-    setOpen(last + 1);
+    const r = removeFromSuperset(session.entries, i);
+    updateSession(session.id, (s) => ({ ...s, entries: r.list }));
+    setOpen(r.index);
   };
 
   const supersetWith = (pick: { from: number } | { fresh: LoggedExercise }) => {
     if (supersetFor === null) return;
     const r = addToSuperset(session.entries, supersetFor, pick);
-    updateSession(session.id, (s) => ({ ...s, entries: r.entries }));
+    updateSession(session.id, (s) => ({ ...s, entries: r.list }));
     setOpen(r.anchorIndex);
     setSupersetFor(null);
   };
@@ -327,7 +287,7 @@ export function Workout({ sessionId, onMinimize }: { sessionId: string; onMinimi
           onClose={() => setSwapFor(null)}
           onPick={(id) => {
             const old = session.entries[swapFor];
-            setEntry(swapFor, () => buildEntry(previous, id, old.plannedId, { ...old, sets: old.sets.length }));
+            setEntry(swapFor, () => ({ ...buildEntry(previous, id, old.plannedId, { ...old, sets: old.sets.length }), superset: old.superset }));
             setSwapFor(null);
           }}
         />

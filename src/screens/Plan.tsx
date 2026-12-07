@@ -8,6 +8,7 @@ import { Icon } from '../components/Icon';
 import { fmtRest } from '../lib/stats';
 import { openExercise } from './ExerciseDetail';
 import { templateMuscles } from './Today';
+import { addToSuperset, blocks, canMove, moveBlock, moveItem, removeFromSuperset, tidySupersets } from '../lib/superset';
 
 function updateTemplate(id: string, fn: (t: WorkoutTemplate) => WorkoutTemplate) {
   setState((s) => ({ ...s, templates: s.templates.map((t) => (t.id === id ? fn(t) : t)) }));
@@ -18,6 +19,7 @@ export function Plan() {
   const [sel, setSel] = useState(nextTemplate % Math.max(1, templates.length));
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
+  const [supersetFor, setSupersetFor] = useState<{ tid: string; index: number } | null>(null);
   const t = templates[Math.min(sel, templates.length - 1)];
   const mins = t ? estimateMinutes(t.items) : 0;
   const muscles = t ? templateMuscles(t.items) : [];
@@ -72,27 +74,45 @@ export function Plan() {
           )}
 
           <ol className="items">
-            {t.items.map((it, i) => {
-              const ex = EXERCISE_BY_ID[it.exerciseId];
-              const missing = ex && !isAvailable(ex, equipment);
+            {blocks(t.items).map((block, b, all) => {
+              const rows = block.idx.map((i) => {
+                const it = t.items[i];
+                const ex = EXERCISE_BY_ID[it.exerciseId];
+                const missing = ex && !isAvailable(ex, equipment);
+                const member = block.superset ? block.idx.indexOf(i) : -1;
+                const label = member >= 0 ? String.fromCharCode(65 + member) : String(i + 1);
+                return editing ? (
+                  <div key={i} className="item-edit">
+                    <b className="small">{label}. {ex?.name ?? it.exerciseId}</b>
+                    <ItemEditor templateId={t.id} index={i} item={it} items={t.items} onSuperset={() => setSupersetFor({ tid: t.id, index: i })} />
+                  </div>
+                ) : (
+                  <button key={i} className="item-row list-row" style={{ padding: 0, border: 0 }} onClick={() => openExercise(it.exerciseId)}>
+                    <span className="ex-index">{label}</span>
+                    <div className="grow">
+                      <p><b>{ex?.name ?? it.exerciseId}</b></p>
+                      <p className="tiny muted">{it.sets} sets × {it.repMin}–{it.repMax} reps{member >= 0 ? '' : ` · rest ${fmtRest(it.restSec)}`}</p>
+                      {missing && <p className="tiny warn">No equipment, will auto-swap</p>}
+                    </div>
+                    <span className="chev"><Icon name="chevron" size={18} /></span>
+                  </button>
+                );
+              });
+              if (!block.superset) return <li key={block.idx[0]}>{rows}</li>;
+              const restSec = Math.max(...block.idx.map((i) => t.items[i].restSec));
               return (
-                <li key={i}>
-                  {editing ? (
-                    <>
-                      <b className="small">{i + 1}. {ex?.name ?? it.exerciseId}</b>
-                      <ItemEditor templateId={t.id} index={i} item={it} last={i === t.items.length - 1} />
-                    </>
-                  ) : (
-                    <button className="item-row list-row" style={{ padding: 0, border: 0 }} onClick={() => openExercise(it.exerciseId)}>
-                      <span className="ex-index">{i + 1}</span>
-                      <div className="grow">
-                        <p><b>{ex?.name ?? it.exerciseId}</b></p>
-                        <p className="tiny muted">{it.sets} sets × {it.repMin}–{it.repMax} reps · rest {fmtRest(it.restSec)}</p>
-                        {missing && <p className="tiny warn">No equipment, will auto-swap</p>}
-                      </div>
-                      <span className="chev"><Icon name="chevron" size={18} /></span>
-                    </button>
-                  )}
+                <li key={block.superset} className="superset plan-superset">
+                  <div className="superset-head">
+                    <Icon name="link" size={16} /><b>Superset</b>
+                    <span className="tiny muted grow">{editing ? 'Alternate sets, rest after each round' : `Back to back, then rest ${fmtRest(restSec)}`}</span>
+                    {editing && (
+                      <span className="row tight">
+                        <button className="ghost small-btn" aria-label="Move superset up" disabled={b === 0} onClick={() => updateTemplate(t.id, (x) => ({ ...x, items: moveBlock(x.items, b, -1) }))}>↑</button>
+                        <button className="ghost small-btn" aria-label="Move superset down" disabled={b === all.length - 1} onClick={() => updateTemplate(t.id, (x) => ({ ...x, items: moveBlock(x.items, b, 1) }))}>↓</button>
+                      </span>
+                    )}
+                  </div>
+                  {rows}
                 </li>
               );
             })}
@@ -119,20 +139,37 @@ export function Plan() {
         updateTemplate(adding, (x) => ({ ...x, items: [...x.items, { exerciseId, sets: 3, repMin: 8, repMax: 12, restSec: 120 }] }));
         setAdding(null);
       }} />}
+
+      {supersetFor && (() => {
+        const tpl = templates.find((x) => x.id === supersetFor.tid);
+        const anchor = tpl?.items[supersetFor.index];
+        if (!tpl || !anchor) return null;
+        const pick = (p: Parameters<typeof addToSuperset<TemplateItem>>[2]) => {
+          updateTemplate(tpl.id, (x) => ({ ...x, items: addToSuperset(x.items, supersetFor.index, p).list }));
+          setSupersetFor(null);
+        };
+        return (
+          <ExercisePicker
+            title={`Superset with ${EXERCISE_BY_ID[anchor.exerciseId]?.name ?? anchor.exerciseId}`}
+            note="Pick one already in this workout to move it here, or add a new one. You'll alternate sets and rest after each round."
+            inWorkout={tpl.items
+              .map((it, index) => ({ it, index }))
+              .filter(({ it, index }) => index !== supersetFor.index && (!anchor.superset || it.superset !== anchor.superset))
+              .map(({ it, index }) => ({ index, name: EXERCISE_BY_ID[it.exerciseId]?.name ?? it.exerciseId, detail: `${it.superset ? 'in another superset · ' : ''}moves here` }))}
+            onPickExisting={(from) => pick({ from })}
+            onPick={(exerciseId) => pick({ fresh: { exerciseId, sets: anchor.sets, repMin: 8, repMax: 12, restSec: anchor.restSec } })}
+            onClose={() => setSupersetFor(null)}
+          />
+        );
+      })()}
     </div>
   );
 }
 
-function ItemEditor({ templateId, index, item, last }: { templateId: string; index: number; item: TemplateItem; last: boolean }) {
+function ItemEditor({ templateId, index, item, items, onSuperset }: { templateId: string; index: number; item: TemplateItem; items: TemplateItem[]; onSuperset: () => void }) {
   const set = (patch: Partial<TemplateItem>) =>
     updateTemplate(templateId, (t) => ({ ...t, items: t.items.map((x, i) => (i === index ? { ...x, ...patch } : x)) }));
-  const move = (d: number) =>
-    updateTemplate(templateId, (t) => {
-      const items = [...t.items];
-      const [x] = items.splice(index, 1);
-      items.splice(index + d, 0, x);
-      return { ...t, items };
-    });
+  const move = (d: number) => updateTemplate(templateId, (t) => ({ ...t, items: moveItem(t.items, index, d) }));
   return (
     <div className="item-editor">
       <label className="mini">Sets<input type="number" value={item.sets} onChange={(e) => set({ sets: Math.max(1, Number(e.target.value)) })} /></label>
@@ -140,9 +177,15 @@ function ItemEditor({ templateId, index, item, last }: { templateId: string; ind
       <label className="mini">to<input type="number" value={item.repMax} onChange={(e) => set({ repMax: Number(e.target.value) })} /></label>
       <label className="mini">Rest s<input type="number" step={15} value={item.restSec} onChange={(e) => set({ restSec: Number(e.target.value) })} /></label>
       <div className="row tight">
-        <button className="ghost small-btn" disabled={index === 0} onClick={() => move(-1)}>↑</button>
-        <button className="ghost small-btn" disabled={last} onClick={() => move(1)}>↓</button>
-        <button className="ghost small-btn danger" onClick={() => updateTemplate(templateId, (t) => ({ ...t, items: t.items.filter((_, i) => i !== index) }))}>✕</button>
+        <button className="ghost small-btn" aria-label="Move up" disabled={!canMove(items, index, -1)} onClick={() => move(-1)}>↑</button>
+        <button className="ghost small-btn" aria-label="Move down" disabled={!canMove(items, index, 1)} onClick={() => move(1)}>↓</button>
+        <button className="ghost small-btn danger" aria-label="Remove" onClick={() => updateTemplate(templateId, (t) => ({ ...t, items: tidySupersets(t.items.filter((_, i) => i !== index)) }))}>✕</button>
+      </div>
+      <div className="row tight">
+        <button className="ghost small-btn" onClick={onSuperset}><Icon name="link" size={14} />{item.superset ? 'Add to superset' : 'Superset'}</button>
+        {item.superset && (
+          <button className="ghost small-btn" onClick={() => updateTemplate(templateId, (t) => ({ ...t, items: removeFromSuperset(t.items, index).list }))}><Icon name="unlink" size={14} />Take out</button>
+        )}
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { blocks } from './superset';
 import type { AppState, LoggedExercise, Run, Session } from '../types';
 import { MUSCLES, ZONES, musclesFor, type MuscleId } from '../data/muscles';
 import { e1rm } from './coach';
@@ -181,8 +182,15 @@ export function monthlyTotals(runs: Run[]) {
 /* ---------------- Templates ---------------- */
 
 /** Rough session length: ~45 s per working set + the rest after it, ~1.5 min setup per exercise, 5 min warm-up. */
-export function estimateMinutes(items: { sets: number; restSec: number }[]) {
-  const sec = items.reduce((a, it) => a + it.sets * 45 + Math.max(0, it.sets - 1) * it.restSec + 90 + 60, 0) + 300;
+export function estimateMinutes(items: { sets: number; restSec: number; superset?: string }[]) {
+  // A superset rests once per round (the longest rest in the group) instead of after every set.
+  const sec = blocks(items).reduce((a, b) => {
+    const its = b.idx.map((i) => items[i]);
+    const rounds = Math.max(...its.map((it) => it.sets));
+    const rest = Math.max(...its.map((it) => it.restSec));
+    const work = its.reduce((w, it) => w + it.sets * 45 + 90 + 60, 0) + (its.length > 1 ? its.length * 15 * rounds : 0);
+    return a + work + Math.max(0, rounds - 1) * rest;
+  }, 0) + 300;
   return Math.round(sec / 60 / 5) * 5;
 }
 

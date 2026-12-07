@@ -7,6 +7,8 @@ export interface TemplateItem {
   repMin: number;
   repMax: number;
   restSec: number;
+  /** Items sharing this id are done as a superset (kept next to each other). */
+  superset?: string;
 }
 
 export interface WorkoutTemplate {
